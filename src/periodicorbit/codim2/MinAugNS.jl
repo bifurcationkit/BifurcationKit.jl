@@ -482,8 +482,6 @@ function compute_eigenvalues(eig::HopfEig,
                             u0,
                             par,
                             nev = getcontparams(iter).nev; k...)
-    𝐏𝐛 = getprob(iter)
-    x = getvec(u0, get_formulation(𝐏𝐛))        # ns point
-    # u0 === getx(state): this should be true
+    x = getvec(u0, get_formulation(getprob(iter))) # ns point, u0 === getx(state): this should be true
     compute_eigenvalues(eig.eigsolver, iter, state, x, par, nev; k...)
 end

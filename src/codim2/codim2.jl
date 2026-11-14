@@ -178,7 +178,7 @@ struct MASolutionFreq{𝒯1, 𝒯2} <: AbstractMASolution
 end
 
 save_solution(𝐏𝐛::AbstractMABifurcationProblem, x, p) = save_solution(get_formulation(𝐏𝐛), x, p)
-get_frequency(sol::MASolutionFreq, 𝐇::AbstractMinimallyAugmentedFormulation_Hopf_NS) = sol.ω
+get_frequency(sol::MASolutionFreq, ::AbstractMinimallyAugmentedFormulation_Hopf_NS) = sol.ω
 @inline getvec(sol::AbstractMASolution, 𝐌𝐚::AbstractMinimallyAugmentedFormulation_Fold_PD) = getvec(sol.x, 𝐌𝐚)
 @inline getvec(sol::AbstractMASolution, 𝐌𝐚::AbstractMinimallyAugmentedFormulation_Hopf_NS) = getvec(sol.x, 𝐌𝐚)
 @inline get_solution(sol::AbstractMASolution) = sol.x
@@ -239,12 +239,14 @@ end
     return get_lenses(getprob(br))
 end
 
-function getparams(u, p2, 𝐏𝐛::AbstractMABifurcationProblem)
+function _getparams(u, p2, 𝐏𝐛::AbstractMABifurcationProblem)
     p1 = get_parameter(u, get_formulation(𝐏𝐛))
     return _set(getparams(𝐏𝐛), get_lenses(𝐏𝐛), (p1, p2))
 end
 
-getparams(z::BorderedArray, 𝐏𝐛::AbstractMABifurcationProblem) = getparams(z.u, z.p, 𝐏𝐛)
+getparams(u, p2, 𝐏𝐛::AbstractMABifurcationProblem) = _getparams(u, p2, 𝐏𝐛)
+
+getparams(z::BorderedArray, 𝐏𝐛::AbstractMABifurcationProblem) = _getparams(z.u, z.p, 𝐏𝐛)
 
 """
 For two-parameter continuation, retrieve the current full parameters set. Can be used in a `record_from_solution` for example:
@@ -258,7 +260,7 @@ end
 """
 function getparams(iter::AbstractContinuationIterable{ <: AbstractTwoParamCont}, 
                     state::AbstractContinuationState)
-    return getparams(getx(state), getp(state), getprob(iter))
+    return _getparams(getx(state), getp(state), getprob(iter))
 end
 
 """

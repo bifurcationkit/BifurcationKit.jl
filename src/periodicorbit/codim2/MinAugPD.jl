@@ -474,6 +474,5 @@ function compute_eigenvalues(eig::FoldEig,
                             u0,
                             par,
                             nev = getcontparams(iter).nev; k...)
-    x = getvec(u0)
-    compute_eigenvalues(eig.eigsolver, iter, state, x, par, nev; k...)
+    compute_eigenvalues(eig.eigsolver, iter, state, getvec(u0), par, nev; k...)
 end
