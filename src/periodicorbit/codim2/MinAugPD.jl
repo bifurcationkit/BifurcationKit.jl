@@ -191,7 +191,7 @@ function (::PDLinearSolverMinAug)(Jpd, rhs::BorderedArray{vectype, 𝒯}; kwargs
     # kwargs is used by AbstractLinearSolver
     out = PDMALinearSolver((Jpd.x).u,
                  (Jpd.x).p,
-                 Jpd.pbma,
+                 Jpd.prob,
                  Jpd.params,
                  rhs.u, rhs.p)
     # this type annotation enforces type stability

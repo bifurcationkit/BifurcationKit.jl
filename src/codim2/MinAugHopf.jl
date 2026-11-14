@@ -285,7 +285,7 @@ function (::HopfLinearSolverMinAug)(Jhopf, du::BorderedArray{vectype, 𝒯}; kwa
     out = _hopf_MA_linear_solver((Jhopf.x).u, #!! TODO !! This seems TU
                 (Jhopf.x).p[1],
                 (Jhopf.x).p[2],
-                Jhopf.pbma,
+                Jhopf.prob,
                 Jhopf.params,
                 du.u, du.p[1], du.p[2])
     return BorderedArray{vectype, 𝒯}(out[1], [out[2], out[3]]), out[4], out[5]
@@ -747,12 +747,12 @@ struct HopfEig{P, S} <: AbstractCodim2EigenSolver
     prob::P
 end
 
-function (eig::HopfEig)(Jma, nev; k...)
+function (eig::HopfEig)(Jma::MAJacobian, nev; k...)
     n = min(nev, length(getvec(Jma.x)))
     x = Jma.x.u     # hopf point
     p1, _ = Jma.x.p # first parameter
-    newpar = set(Jma.params, getlens(Jma.pbma), p1)
-    J = jacobian(Jma.pbma.prob_vf, x, newpar)
+    newpar = set(Jma.params, getlens(Jma.prob), p1)
+    J = jacobian(Jma.prob.prob_vf, x, newpar)
     eigenelts = eig.eigsolver(J, n; k...)
     return eigenelts
 end

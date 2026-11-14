@@ -233,7 +233,7 @@ function (::BTLinearSolverMinAug)(Jbt, du::BorderedArray{vectype, T}; debugArray
     # kwargs is used by AbstractLinearSolver
     out =  btMALinearSolver((Jbt.x).u,
                  (Jbt.x).p,
-                 Jbt.fldpb,
+                 Jbt.prob,
                  Jbt.params,
                  du.u, du.p)
     # this type annotation enforces type stability
@@ -243,7 +243,7 @@ end
 @inline has_adjoint(BTpb::BTMAProblem) = has_adjoint(BTpb.prob)
 @inline is_symmetric(BTpb::BTMAProblem) = is_symmetric(BTpb.prob)
 residual(BTpb::BTMAProblem, x, p) = BTpb.prob(x, p)
-jacobian(BTpb::BTMAProblem, x, p) = (x = x, params = p, fldpb = BTpb.prob)
+jacobian(BTpb::BTMAProblem, x, p) = MAJacobian(x, p, BTpb.prob)
 jacobian_adjoint(BTpb::BTMAProblem, args...) = jacobian_adjoint(BTpb.prob, args...)
 ################################################################################################### Newton functions
 """

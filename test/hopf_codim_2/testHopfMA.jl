@@ -104,7 +104,7 @@ let
     # finite differences Jacobian
     Jac_hopf_fdMA(u0, p) = ForwardDiff.jacobian(u -> hopfpbVec(u, p), u0)
     # ``analytical'' jacobian
-    Jac_hopf_MA(u0, p, pb::BK.HopfMinimallyAugmentedFormulation) = (return (x = u0, params = p, pbma = pb))
+    Jac_hopf_MA(u0, p, pb::BK.HopfMinimallyAugmentedFormulation) = BK.MAJacobian(u0, p, pb)
 
     rhs = rand(length(hopfpt))
     jac_hopf_fwdf = Jac_hopf_fdMA(Bd2Vec(hopfpt), par_bru)

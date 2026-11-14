@@ -5,6 +5,11 @@ abstract type AbstractMinimallyAugmentedFormulation_Hopf_NS{Tprob} <: AbstractMi
 abstract type AbstractCodim2EigenSolver <: AbstractEigenSolver end
 abstract type AbstractMASolution end
 
+struct MAJacobian{Tx, Tp, Tprob}
+    x::Tx
+    params::Tp
+    prob::Tprob
+end
 
 getsolver(eig::AbstractCodim2EigenSolver) = eig.eigsolver
 getparams(ma::AbstractMinimallyAugmentedFormulation) = getparams(ma.prob_vf)
@@ -205,7 +210,7 @@ residual!(𝐏𝐛::AbstractMABifurcationProblem, out, x, p) = (_copyto!(out, �
 jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, AutoDiff}, x, p) where {Tprob} = ForwardDiff.jacobian(z -> residual(𝐏𝐛, z, p), x)
 jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, FiniteDifferences}, x, p; δ = getdelta(𝐏𝐛)) where {Tprob} = finite_differences(z -> residual(𝐏𝐛, z, p), x)
 jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, FiniteDifferencesMF}, x, p) where {Tprob} = dx -> (residual(𝐏𝐛, x .+ 1e-8 .* dx, p) .- residual(𝐏𝐛, x .- 1e-8 .* dx, p)) ./ (2e-8)
-jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, Nothing}, x, p) where {Tprob} = (x = x, params = p, pbma = 𝐏𝐛.prob)
+jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, Nothing}, x, p) where {Tprob} = MAJacobian(x, p, 𝐏𝐛.prob)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # this function encodes the functional for Fold/PD
 function (𝐌𝐚::AbstractMinimallyAugmentedFormulation_Fold_PD)(x::BorderedArray, params)

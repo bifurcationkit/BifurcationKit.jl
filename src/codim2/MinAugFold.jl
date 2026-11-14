@@ -168,7 +168,7 @@ function (foldl::FoldLinearSolverMinAug)(Jfold, du::BorderedArray{vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = foldMALinearSolver((Jfold.x).u,
                  (Jfold.x).p,
-                 Jfold.pbma,
+                 Jfold.prob,
                  Jfold.params,
                  du.u, du.p)
     return BorderedArray{vectype, 𝒯}(out[1], out[2]), out[3], out[4]
@@ -594,9 +594,9 @@ struct FoldEig{P, S} <: AbstractCodim2EigenSolver
 end
 FoldEig(solver) = FoldEig(solver, nothing)
 
-function (eig::FoldEig)(Jma, nev; kwargs...)
+function (eig::FoldEig)(Jma::MAJacobian, nev; kwargs...)
     n = min(nev, length(getvec(Jma.x)))
-    𝐅 = Jma.pbma
+    𝐅 = Jma.prob
     newpar = set(Jma.params, getlens(𝐅), getp(Jma.x))
     J = jacobian(𝐅.prob_vf, getvec(Jma.x, 𝐅), newpar)
     return eig.eigsolver(J, n; kwargs...)

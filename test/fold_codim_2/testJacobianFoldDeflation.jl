@@ -81,7 +81,7 @@ let
     @test norminf(J_ana - J_fold_fwdiff) < 1e-5
 
     ###
-    Jac_fold_MA(u0, p, pb::BK.FoldMinimallyAugmentedFormulation) = (return (x=u0, params=p, pbma = pb))
+    Jac_fold_MA(u0, p, pb::BK.FoldMinimallyAugmentedFormulation) = BK.MAJacobian(u0, p, pb)
     res_explicit = BK.FoldLinearSolverMinAug()(Jac_fold_MA(foldpt, par_chan, foldpb), Vec2Bd(rhs))
 
     # we test the expression for σp
@@ -113,7 +113,7 @@ let
     J_ana = BK.jacobian(𝐏𝐛, Bd2Vec(foldpt), par_chan)
     res_explicit = jacFoldSolver(Jac_fold_MA(foldpt, par_chan, foldpb), Vec2Bd(rhs))
 
-    Jac_fold_MA(foldpt, 0.01, foldpb)[2]
+    Jac_fold_MA(foldpt, 0.01, foldpb).params
 
     # test whether the Jacobian Matrix for the Fold problem is correct
     @test J_ana[1:end-1, 1:end-1] - J_fold_fwdiff[1:end-1, 1:end-1] |> norminf == 0

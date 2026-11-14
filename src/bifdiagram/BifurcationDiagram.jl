@@ -33,8 +33,8 @@ end
 
 # getters
 @inline level(node::BifDiagNode) = node.level
-hasbranch(br::AbstractBranchResult) = true
 # hasbranch(::EmptyBranch) = false
+hasbranch(::AbstractBranchResult) = true
 hasbranch(tree::BifDiagNode) = ~isnothing(tree.γ) && hasbranch(tree.γ)
 get_branch(tree::BifDiagNode) = tree.γ
 from(tree::BifDiagNode) = from(tree.γ)

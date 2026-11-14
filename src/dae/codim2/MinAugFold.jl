@@ -17,3 +17,10 @@ end
 @views function (eig::FoldEig{Tp, <: EigenDAE})(Jma::AbstractMatrix, Mass, nev; k...) where {Tp}
     return eig.eigsolver(Jma[begin:end-1, begin:end-1], Mass, nev; k...)
 end
+
+function (eig::FoldEig)(Jma::MAJacobian, Mass, nev; k...)
+    𝐅 = Jma.prob
+    newpar = set(Jma.params, getlens(𝐅), getp(Jma.x))
+    J = jacobian(𝐅.prob_vf, getvec(Jma.x, 𝐅), newpar)
+    return eig.eigsolver(J, Mass, nev; k...)
+end

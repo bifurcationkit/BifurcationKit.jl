@@ -218,7 +218,7 @@ function (::NSLinearSolverMinAug)(Jns, rhs::BorderedArray{vectype, 𝒯}; kwargs
     out = NSMALinearSolver((Jns.x).u,
                 (Jns.x).p[1],
                 (Jns.x).p[2],
-                Jns.nspb,
+                Jns.prob,
                 Jns.params,
                 rhs.u, rhs.p[1], rhs.p[2])
     # this type annotation enforces type stability
@@ -226,8 +226,7 @@ function (::NSLinearSolverMinAug)(Jns, rhs::BorderedArray{vectype, 𝒯}; kwargs
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 get_wrap_po(pb::NSMAProblem) = get_wrap_po(get_formulation(pb))
-# we add :hopfpb in order to use HopfEig
-jacobian(nspb::NSMAProblem{Tprob, Nothing}, x, p) where {Tprob} = (x = x, params = p, nspb = nspb.prob, hopfpb = nspb.prob)
+jacobian(nspb::NSMAProblem{Tprob, Nothing}, x, p) where {Tprob} = MAJacobian(x, p, nspb.prob)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function update!(𝐏𝐛::NSMAProblem, iter, state::ContState)
     # Update the Minimally Augmented problem by updating the vectors a, b
