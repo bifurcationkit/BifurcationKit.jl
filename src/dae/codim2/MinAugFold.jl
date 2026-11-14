@@ -9,7 +9,7 @@ function compute_eigenvalues(eigsolver::FoldEig,
     𝐅 = get_formulation(𝐏𝐛)
     # the mass matrix is evaluated at the physical (non bordered) solution and full parameters,
     # consistently with the `update!` methods of the Fold MA formulation
-    M = getmassmatrix(𝐅.prob_vf, getvec(getx(state), 𝐅), getparams(iter, state))
+    M = getmassmatrix(𝐅.prob_vf, getvec(getx(state), 𝐅), par)
     J = jacobian(𝐏𝐛, u0, par)
     return eigsolver(J, M, nev; kwargs...)
 end

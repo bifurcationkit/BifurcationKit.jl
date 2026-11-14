@@ -62,8 +62,8 @@ end
 @inline _print_line(step::Int, ::Nothing, itlinear::Int) = @printf("│%8d     │                      │ %8d       │\n", step, itlinear)
 @inline _print_line(step::Int, ::Nothing, itlinear::Tuple{Int, Int}) = @printf("│%8d     │                      │ (%4d, %4d)   │\n", step, itlinear[1], itlinear[2])
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# these are very useful methods than can be used with dispatch to specialize the eigensolver to the model
-# indeed, something, we need to apply the eigensolver to a modified getx(state) (for example Floquet exponents)
+# these are very useful methods than can be used with dispatch to specialize the eigensolver to the model.
+# Indeed, sometimes, we need to apply the eigensolver to a modified getx(state) (for example Floquet exponents)
 # and the following method is very handy
 function compute_eigenvalues(eigsolver::AbstractEigenSolver, 
                              iter::ContIterable,
@@ -74,8 +74,7 @@ function compute_eigenvalues(eigsolver::AbstractEigenSolver,
     _compute_eigenvalues(eigsolver, getprob(iter), iter, state, u0, par, nev; kwargs...)
 end
 
-_compute_eigenvalues(eigsolver, prob, iter, state, u0, par, nev; kwargs...) =
-    eigsolver(jacobian(prob, u0, par), nev; iter, state, kwargs...)
+_compute_eigenvalues(eigsolver, prob, iter, state, u0, par, nev; kwargs...) = eigsolver(jacobian(prob, u0, par), nev; iter, state, kwargs...)
 
 function compute_eigenvalues(eigsolver::AbstractEigenSolver, iter::ContIterable, state::ContState; kwargs...)
     # we compute more eigenvalues than the number of unstable eigenvalues in the previous step

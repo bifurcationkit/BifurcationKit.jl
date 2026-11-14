@@ -35,8 +35,8 @@ function compute_eigenvalues(hopfeig::HopfEig,
     𝐇 = get_formulation(𝐏𝐛)
     # the mass matrix is evaluated at the physical (non bordered) solution and full parameters,
     # consistently with the `update!` methods of the Hopf MA formulation
-    M = getmassmatrix(𝐇.prob_vf, getvec(getx(state), 𝐇), getparams(iter, state))
-    J = jacobian(𝐇.prob_vf, getvec(getx(state), 𝐇), getparams(iter, state))
+    M = getmassmatrix(𝐇.prob_vf, getvec(getx(state), 𝐇), par)
+    J = jacobian(𝐇.prob_vf, getvec(getx(state), 𝐇), par)
     return hopfeig.eigsolver(J, M, nev; kwargs...)
 end
 

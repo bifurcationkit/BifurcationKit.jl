@@ -23,6 +23,6 @@ function _compute_eigenvalues(eigsolver,
                              par,
                              nev;
                              kwargs...)
-    M = getmassmatrix(prob, getx(state), getparams(iter, state))
+    M = getmassmatrix(prob, getx(state), par)
     return eigsolver(jacobian(prob, u0, par), M, nev; kwargs...)
 end

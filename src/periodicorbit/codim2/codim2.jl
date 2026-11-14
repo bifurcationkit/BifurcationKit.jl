@@ -6,7 +6,7 @@ function get_periodic_orbit(br::AbstractResult{ <: AbstractTwoParamPeriodicOrbit
     𝐌𝐚 = get_formulation(getprob(br))
     wrappo = get_wrap_po(𝐌𝐚)
     disc = get_discretization(wrappo)
-    return get_periodic_orbit(disc, get_solution(br.sol[ind].x), setparam(br, br.sol[ind].p))
+    return get_periodic_orbit(disc, get_solution(br.sol[ind].x), getparams(br, ind))
 end
 
 for (op, at) in (

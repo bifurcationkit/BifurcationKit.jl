@@ -7,8 +7,7 @@ function compute_eigenvalues(eig::FoldEig,
                             k...)
     z = state.z
     x = getvec(z.u) # fold point
-    newpar = getparams(iter, state)
-    compute_eigenvalues(eig.eigsolver, iter, state, x, newpar, nev; k...)
+    compute_eigenvalues(eig.eigsolver, iter, state, x, par, nev; k...)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function modify_po_plot(::Union{BK_NoPlot, BK_Plots}, 

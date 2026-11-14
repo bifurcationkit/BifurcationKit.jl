@@ -250,7 +250,7 @@ getparams(z::BorderedArray, 𝐏𝐛::AbstractMABifurcationProblem) = getparams(
 For two-parameter continuation, retrieve the current full parameters set. Can be used in a `record_from_solution` for example:
 
 ```
-function myrecord(x,p;iter, state, k...)
+function myrecord(x,p; iter, state, k...)
     @error p k getparams(iter, state)
     return (E = x[1], x = x[2], u = x[3])
 end
