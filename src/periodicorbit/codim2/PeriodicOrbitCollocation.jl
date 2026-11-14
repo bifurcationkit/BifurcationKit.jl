@@ -70,7 +70,7 @@ end
 function continuation(br::AbstractResult{Tkind, Tprob},
                       ind_bif::Int64,
                       lens2::AllOpticTypes,
-                      options_cont::ContinuationPar = br.contparams ;
+                      options_cont::ContinuationPar = getcontparams(br) ;
                       detect_codim2_bifurcation::Int = 0,
                       update_minaug_every_step = 1,
                       kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalColl}
@@ -106,8 +106,7 @@ Continuation of curve of fold bifurcations of periodic orbits computed using col
 function continuation_coll_fold(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
-                    alg = getalg(br),
+                    options_foldpo::ContinuationPar = getcontparams(br) ;
                     start_with_eigen = (false),
                     bdlinsolver = MatrixBLS(),
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalColl}
@@ -121,11 +120,9 @@ function continuation_coll_fold(br::AbstractResult{Tkind, Tprob},
     # wrap of collocation functional
     pbwrap = deepcopy(getprob(br))
     par = setparam(br, bifpt.param)
-
     # we put the problem back to the state it was
     restore_problem!(pbwrap, bifpt.x, par)
 
-    options_foldpo = options_cont
     br_fold_po = continuation_fold(getprob(br),
         br, ind_bif, lens2,
         options_foldpo;
@@ -151,9 +148,9 @@ Continuation of curve of period-doubling bifurcations of periodic orbits compute
 function continuation_coll_pd(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
-                    start_with_eigen = (false), # allows to filter out option
+                    start_with_eigen = false, # allows to filter out option
                     bdlinsolver = MatrixBLS(),
                     prm = false,
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalColl}
@@ -175,7 +172,7 @@ Continuation of curve of Neimark-Sacker bifurcations of periodic orbits computed
 function continuation_coll_ns(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
                     start_with_eigen = Val(false), # allows to filter out option
                     bdlinsolver = MatrixBLS(),
@@ -189,17 +186,17 @@ end
 @views function (eig::FoldEig{ <: FoldMAProblem{ <: FoldMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
     coll = eig.prob.prob.prob_vf.prob
     n, m, Ntst = size(coll)
-    eigenelts = _eig_floquet_col(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
+    return _eig_floquet_col(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
 end
 
 @views function (eig::FoldEig{ <: PDMAProblem{ <: PeriodDoublingMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
     coll = eig.prob.prob.prob_vf.prob
     n, m, Ntst = size(coll)
-    eigenelts = _eig_floquet_coll(Jma[begin:end-1, begin:end-1], n, m, Ntst, nev)
+    return _eig_floquet_coll(Jma[begin:end-1, begin:end-1], n, m, Ntst, nev)
 end
 
 @views function (eig::HopfEig{ <: NSMAProblem{ <: NeimarkSackerMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
     coll = eig.prob.prob.prob_vf.prob
     n, m, Ntst = size(coll)
-    eigenelts = _eig_floquet_coll(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
+    return _eig_floquet_coll(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
 end

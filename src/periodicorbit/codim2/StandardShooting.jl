@@ -121,10 +121,6 @@ end
     return out
 end
 
-function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par, ω) where {𝒯p, 𝒯j}
-    dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, -cis(ω), dx)
-end
-
 function jacobian_neimark_sacker_with_border(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par, ω) where {Tp, Tj <: AbstractJacobianMatrix}
     M = get_mesh_size(get_discretization(pbwrap))
     N = div(length(x) - 1, M)
@@ -138,6 +134,10 @@ end
 function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par, ω) where {𝒯p, 𝒯j <: AbstractJacobianMatrix}
     J = jacobian_neimark_sacker_with_border(pbwrap, x, par, ω)
     return J[begin:end-1, begin:end-1]
+end
+
+function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par, ω) where {𝒯p, 𝒯j}
+    dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, -cis(ω), dx)
 end
 
 function jacobian_adjoint_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, ω)
@@ -181,7 +181,7 @@ Continuation of curve of fold bifurcations of periodic orbits computed using sho
 function continuation_sh_fold(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     bdlinsolver = MatrixBLS(),
                     Jᵗ = nothing,
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
@@ -211,7 +211,7 @@ Continuation of curve of period-doubling bifurcations of periodic orbits compute
 @views function continuation_sh_pd(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
                     start_with_eigen = Val(false), # used to filter the option
                     bdlinsolver = MatrixBLS(),
@@ -235,7 +235,7 @@ Continuation of curve of Neimark-Sacker bifurcations of periodic orbits computed
 function continuation_sh_ns(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
                     start_with_eigen = Val(false), # used to filter the option
                     bdlinsolver = MatrixBLS(),

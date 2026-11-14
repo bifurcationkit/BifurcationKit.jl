@@ -388,7 +388,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
 
     # define event for detecting codim 2 bifurcations. Couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(5, test_for_ns_ch, compute_eigen_elements, ("R1", "R2", "R3", "R4", "ch",), 0)
+    event_bif = ContinuousEvent(5, test_ch_from_ns, compute_eigen_elements, ("R1", "R2", "R3", "R4", "ch",), 0)
     event = isnothing(event_user) ? event_bif : PairOfEvents(event_bif, event_user)
 
     # solve the NS equations
@@ -449,7 +449,7 @@ function _get_NS_l1(pbwrap, ns0, prm, newton_options::NewtonPar, state)
     return abs(real(l1)) < 1e5 ? real(l1) : state.eventValue[2][2]
 end
 
-function test_for_ns_ch(iter, state)
+function test_ch_from_ns(iter, state)
     𝐏𝐛 = getprob(iter)
     𝐍𝐒 = get_formulation(𝐏𝐛)
     lens1, lens2 = get_lenses(𝐏𝐛)

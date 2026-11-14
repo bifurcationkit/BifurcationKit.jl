@@ -436,11 +436,11 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_cusp, compute_eigen_elements, ("bt", "cusp"), 0)
-        event = PairOfEvents(event_bif, DiscreteEvent(1, test_zh, false, ("zh",)))
+    event_bif = ContinuousEvent(2, test_bt_cusp_from_fold, compute_eigen_elements, ("bt", "cusp"), 0)
+        event = PairOfEvents(event_bif, DiscreteEvent(1, test_zh_from_fold, false, ("zh",)))
     if isnothing(event_user) # TODO: TYPE UNSTABLE
     else
-        event = SetOfEvents(event_bif, DiscreteEvent(1, test_zh, false, ("zh",)), event_user)
+        event = SetOfEvents(event_bif, DiscreteEvent(1, test_zh_from_fold, false, ("zh",)), event_user)
     end
 
     # TODO remove this hack
@@ -551,7 +551,7 @@ function _init_fold_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_
 end
 
 # Zero-Hopf test function for the Fold functional
-function test_zh(iter, state)
+function test_zh_from_fold(iter, state)
     if isnothing(state.eigvals)
         iter.prob.prob.ZH = 1
     else
@@ -563,7 +563,7 @@ function test_zh(iter, state)
 end
 
 # Bogdanov-Takens / Cusp test function for the Fold functional
-function test_bt_cusp(iter, state)
+function test_bt_cusp_from_fold(iter, state)
     probma = getprob(iter)
     𝐅 = get_formulation(probma)
 

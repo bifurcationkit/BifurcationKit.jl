@@ -586,7 +586,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_gh, compute_eigen_elements, ("bt", "gh"), threshBT)
+    event_bif = ContinuousEvent(2, test_bt_gh_from_hopf, compute_eigen_elements, ("bt", "gh"), threshBT)
 
     if compute_eigen_elements #|| event_user == BifDetectEvent
         if isnothing(event_user)
@@ -702,7 +702,7 @@ function _init_hopf_vectors_minaug(prob, xₕ, parₕ, ω, bdlinsolver, bdlinsol
     return (; ζ, ζad)
 end
 
-function test_bt_gh(iter, state)
+function test_bt_gh_from_hopf(iter, state)
     𝐏𝐛 = getprob(iter)
     𝐇 = get_formulation(𝐏𝐛)
     𝒯 = eltype(𝐇)

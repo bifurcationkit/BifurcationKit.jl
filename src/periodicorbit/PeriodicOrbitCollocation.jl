@@ -1123,6 +1123,46 @@ function newton(coll::Collocation,
     _newton_po_from_disc(coll, orbitguess, options; defOp, kwargs...)
 end
 
+# Prepare the linear solver and the jacobian for the collocation continuation.
+# In the COPBLS case, the bordered solver and the jacobian storage have to be
+# (re)built for the current orbit guess. For any other bordered linear solver,
+# only the jacobian is generated and the solver is left untouched.
+function _update_solver_copbls(coll::Collocation, orbitguess,
+                               options::NewtonPar, eigsolver, δ, linear_algo;
+                               Nbls = length(coll) + 2, # +1 for phase condition and +1 for PALC
+                               cache_dim::Int = 1,
+                               build_jacobian::Bool = true)
+    if options.linsolver isa COPLS
+        options = @reset options.linsolver = COPLS(coll)
+    end
+
+    if linear_algo isa COPBLS
+        par = getparams(coll)
+        _Jcoll = po_analytical_jacobian(coll, orbitguess, par)
+        cache = COPCACHE(coll, Val(cache_dim))
+        linear_algo = COPBLS(;
+                        cache,
+                        solver = nothing,
+                        J = similar(_Jcoll, Nbls, Nbls)
+                        )
+        jacPO = nothing
+        if build_jacobian
+            jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, par;
+                            δ,
+                            Jcoll_matrix = @view linear_algo.J[begin:end-1, begin:end-1]
+                            )
+        end
+
+        linear_algo.J .= 0
+        if eigsolver isa FloquetColl
+            eigsolver = @reset eigsolver.cache = COPCACHE(coll, Val(0))
+        end
+        return linear_algo, jacPO, options, eigsolver
+    end
+    jacPO = build_jacobian ? _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll); δ) : nothing
+    return linear_algo, jacPO, options, eigsolver
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -1138,60 +1178,35 @@ Similar to [`continuation`](@ref) except that `prob` is a [`Collocation`](@ref).
 function continuation(coll::Collocation,
                     orbitguess,
                     alg::AbstractContinuationAlgorithm,
-                    _contParams::ContinuationPar,
+                    contParams::ContinuationPar,
                     linear_algo::AbstractBorderedLinearSolver;
                     δ = convert(VI.scalartype(orbitguess), getdelta(coll)),
                     eigsolver = FloquetColl(),
                     record_from_solution = nothing,
                     plot_solution = nothing,
                     kwargs...)
-    options = _contParams.newton_options
-
-    if linear_algo isa COPBLS
-        Nbls = length(coll) + 2 # +1 for phase condition and +1 for PALC
-        _Jcoll = po_analytical_jacobian(coll, orbitguess, getparams(coll))
-        cache = COPCACHE(coll, Val(1))
-        linear_algo = COPBLS(;
-                        cache,
-                        solver = nothing,
-                        J = similar(_Jcoll, Nbls, Nbls)
-                        )
-        jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll);
-                        δ,
-                        Jcoll_matrix = @view linear_algo.J[begin:end-1, begin:end-1]
-                        )
-
-        linear_algo.J .= 0
-        lspo = COPLS(COPCACHE(coll, Val(0)))
-        @reset options.linsolver = lspo
-        if eigsolver isa FloquetColl
-            @reset eigsolver.cache = COPCACHE(coll, Val(0))
-        end
-    else
-        jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll); δ)
-    end
-    contParams = _contParams
+    options = contParams.newton_options
+    linear_algo, jacPO, options, eigsolver = _update_solver_copbls(coll, orbitguess, options, eigsolver, δ, linear_algo)
 
     # we have to change the Bordered linear solver to cope with our type FloquetWrapper
     # alg = update(alg, contParams, linear_algo)
 
+    contParams = @set contParams.newton_options.linsolver = options.linsolver
     if compute_eigenelements(contParams)
         contParams = @set contParams.newton_options.eigsolver = eigsolver
     end
 
     # this is to remove this part from the arguments passed to continuation
     _plotsol = modify_po_plot(coll, getparams(coll.prob_vf), getlens(coll.prob_vf); plot_solution)
-
     record_po = RecordForPeriodicOrbits(record_from_solution, BifurcationKit.record_from_solution(coll.prob_vf))
     wrap_coll = PeriodicOrbitFunctionalColl(coll, jacPO, orbitguess, _plotsol, record_po)
 
-    br = continuation(wrap_coll, alg,
+    return continuation(wrap_coll, alg,
                       contParams;
                       kwargs...,
                       kind = PeriodicOrbitCont(),
                       linear_algo
                       )
-    return br
 end
 
 # this function updates the section during the continuation run

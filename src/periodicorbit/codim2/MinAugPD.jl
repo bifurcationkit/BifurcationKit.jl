@@ -367,7 +367,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     # define event for detecting codim 2 bifurcations.
     # couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(3, test_for_pd_gpd_cp, compute_eigen_elements, ("gpd", "cusp", "R2"), opt_pd_cont.tol_stability)
+    event_bif = ContinuousEvent(3, test_gpd_cp_from_pd, compute_eigen_elements, ("gpd", "cusp", "R2"), opt_pd_cont.tol_stability)
     event = isnothing(event_user) ? event_bif : PairOfEvents(event_bif, event_user)
 
     # solve the PD equations
@@ -431,7 +431,7 @@ function _get_PD_GPD(pbwrap, pd0, prm, newton_options)
     return nothing
 end
 
-function test_for_pd_gpd_cp(iter, state)
+function test_gpd_cp_from_pd(iter, state)
     𝐏𝐛 = getprob(iter)
     𝐏𝐝 = get_formulation(𝐏𝐛)
     𝒯 = eltype(𝐏𝐝)

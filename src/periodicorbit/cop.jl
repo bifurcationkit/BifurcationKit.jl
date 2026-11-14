@@ -43,14 +43,10 @@ struct COPCACHE{dim, 𝒯, Tp}
         end
         dim::Int = dim0
         N, m, Ntst = size(coll)
-        n = N
-        nbcoll = n * m
         Npo = length(coll) + 1
 
         Jcoll_tmp = zeros(𝒯, Npo + dim, Npo + dim)
         Jext_tmp  = zeros(𝒯, Ntst * N  + N + 1 + dim, Ntst * N  + N + 1 + dim)
-
-        nⱼ = size(Jcoll_tmp, 1)
 
         new{dim, 𝒯, typeof(coll)}(
                                     Jcoll_tmp,
@@ -140,9 +136,9 @@ Solve the linear system associated with the collocation problem for computing pe
 - `_DEBUG::Val{debug} = Val(false)` use a debug mode in which the condensation of parameters is performed without an analytical formula.
 - `_USELU::Val{uselu} = Val(false)` use LU factorization instead of gaussian elimination and backward substitution to solve the linear problem.
 """
-@views function solve_cop(coll::Collocation, 
-                          J, 
-                          rhs0, 
+@views function solve_cop(coll::Collocation,
+                          J,
+                          rhs0,
                           cop_cache::COPCACHE{dim}; 
                           _DEBUG::Val{debug} = Val(false), 
                           _USELU::Val{uselu} = Val(false)) where {dim, debug, uselu}
@@ -180,13 +176,13 @@ Solve the linear system associated with the collocation problem for computing pe
     # we build the linear system for the external variables in Jext and rhs_ext
     rhs_ext = build_external_system!(Jext, Jcop, rhs, cop_cache.rhs_ext, Iₙ, Ntst, nbcoll, Npo, δn, N, m)
 
-    if uselu
+    sol_ext = if uselu
         F = LA.lu(Jext)
-        sol_ext = F \ rhs_ext
+        F \ rhs_ext
     else
         # gaussian elimination plus backward substitution to invert Jext
         _gaussian_elimination_external_pivoted!(Jext, rhs_ext, N, Ntst, δn)
-        sol_ext = _backward_substitution_pivoted(Jext, rhs_ext,cop_cache.sol_ext, N, Ntst, Val(dim))
+        _backward_substitution_pivoted(Jext, rhs_ext,cop_cache.sol_ext, N, Ntst, Val(dim))
     end
 
     return _solve_for_internal_variables(coll, Jcop, rhs, sol_ext, Val(dim))
@@ -198,12 +194,11 @@ $(TYPEDSIGNATURES)
 Copy the matrix J into 𝑱.
 """
 @views function _copy_to_coll!(coll, 𝑱, J, ::Val{dim}) where {dim}
-    nj = size(J, 1)
     N, m, Ntst = size(coll)
     nbcoll = N * m
     In = coll.cache.In
     rgᵢ = 1:(nbcoll+N)
-    @inbounds for iₜ = 1:Ntst
+    @inbounds for _ = 1:Ntst
         𝑱[rgᵢ, rgᵢ] .= J[rgᵢ, rgᵢ]
         rgᵢ = rgᵢ .+ nbcoll 
     end
