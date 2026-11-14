@@ -586,22 +586,22 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_gh_from_hopf, compute_eigen_elements, ("bt", "gh"), threshBT)
+    event_codim2 = ContinuousEvent(2, test_bt_gh_from_hopf, compute_eigen_elements, ("bt", "gh"), threshBT)
 
     if compute_eigen_elements #|| event_user == BifDetectEvent
-        if isnothing(event_user)
-            event = PairOfEvents(event_bif, BifDetectEvent)
+        event = if isnothing(event_user)
+            PairOfEvents(event_codim2, BifDetectEvent)
         else
-            event = SetOfEvents(event_bif, BifDetectEvent, event_user)
+            SetOfEvents(event_codim2, BifDetectEvent, event_user)
         end
         # careful here, we need to adjust the tolerance for stability to avoid
         # spurious ZH or HH bifurcations
         @reset opt_hopf_cont.tol_stability = max(10opt_hopf_cont.newton_options.tol, opt_hopf_cont.tol_stability)
     else
-        if isnothing(event_user)
-            event = event_bif
+        event = if isnothing(event_user)
+            event_codim2
         else
-            event = PairOfEvents(event_bif, event_user)
+            PairOfEvents(event_codim2, event_user)
         end
     end
 

@@ -123,6 +123,10 @@ function continuation_coll_fold(br::AbstractResult{Tkind, Tprob},
     # we put the problem back to the state it was
     restore_problem!(pbwrap, bifpt.x, par)
 
+    coll = get_discretization(pbwrap)
+    if coll.jacobian isa DenseAnalyticalInplace
+        error("Not implemented for the jacobian `DenseAnalyticalInplace`. Open an issue on the website if required.")
+    end
     br_fold_po = continuation_fold(getprob(br),
         br, ind_bif, lens2,
         options_foldpo;
@@ -151,8 +155,8 @@ function continuation_coll_pd(br::AbstractResult{Tkind, Tprob},
                     options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
                     start_with_eigen = false, # allows to filter out option
-                    bdlinsolver = MatrixBLS(),
                     prm = false,
+                    bdlinsolver = MatrixBLS(),
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalColl}
     return _continuation_pd_po(br, ind_bif, lens2, options_cont;
         alg, start_with_eigen, bdlinsolver, prm, kwargs...)

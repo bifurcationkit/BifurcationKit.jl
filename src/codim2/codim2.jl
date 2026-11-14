@@ -340,10 +340,10 @@ function get_bif_point_codim2(br::AbstractResult{Tkind, Tprob}, ind::Int) where 
     bifpt = br.specialpoint[ind]
     saved = bifpt.x.x
     # get the biurcation point. We perform a conversion in case GPU is used
-    if 𝒯 <: BorderedArray
-        x0 = convert(𝒯.parameters[1], saved_solution(saved))
+    x0 = if 𝒯 <: BorderedArray
+        convert(𝒯.parameters[1], saved_solution(saved))
     else
-        x0 = convert(𝒯, saved_solution(saved))
+        convert(𝒯, saved_solution(saved))
     end
     # parameters for vector field
     p1 = bifpt.x.p1
@@ -404,15 +404,15 @@ Codimension 2 continuation of Fold / Hopf points. This function turns an initial
 - `options_cont = br.contparams` arguments to be passed to the regular [continuation](@ref Library-Continuation)
 
 # Optional arguments:
-- `linsolve_adjoint` solver for (J+iω)˟ ⋅sol = rhs or Jᵗ ⋅sol = rhs
+- `linsolve_adjoint` solver for (J+iω⋅M)˟ ⋅sol = rhs or Jᵗ⋅sol = rhs where J is the jacobian and M the mass matrix.
 - `bdlinsolver` bordered linear solver for the constraint equation
-- `bdlinsolver_adjoint` bordered linear solver for the constraint equation with top-left block (J-iω)˟ or Jᵗ. Required in the linear solver for the Minimally Augmented Fold/Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
+- `bdlinsolver_adjoint` bordered linear solver for the constraint equation with top-left block (J-iω⋅M)˟ or Jᵗ. Required in the linear solver for the Minimally Augmented Fold/Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
 - `update_minaug_every_step` update vectors `a, b` in Minimally Formulation every `update_minaug_every_step` steps
 - `detect_codim2_bifurcation ∈ {0,1,2}` whether to detect Bogdanov-Takens, Bautin and Cusp. If equals `1` non precise detection is used. If equals `2`, a bisection method is used to locate the bifurcations. Default value = 2.
 - `start_with_eigen = false` whether to start the Minimally Augmented problem with information from eigen elements. If `start_with_eigen = false`, then:
 
-    - `a::Nothing` estimate of null vector of J (resp. J-iω) for Fold (resp. Hopf). If nothing is passed, a random vector is used. In case you do not rely on `AbstractArray`, you should probably pass this.
-    - `b::Nothing` estimate of null vector of Jᵗ (resp. (J-iω)˟) for Fold (resp. Hopf). If nothing is passed, a random vector is used. In case you do not rely on `AbstractArray`, you should probably pass this.
+    - `a::Nothing` estimate of null vector of J (resp. J-iω⋅M) for Fold (resp. Hopf). If nothing is passed, a random vector is used. In case you do not rely on `AbstractArray`, you should probably pass this.
+    - `b::Nothing` estimate of null vector of Jᵗ (resp. (J-iω⋅M)˟) for Fold (resp. Hopf). If nothing is passed, a random vector is used. In case you do not rely on `AbstractArray`, you should probably pass this.
 
 - `kwargs` keywords arguments to be passed to the regular [continuation](@ref Library-Continuation)
 
@@ -422,7 +422,7 @@ where the parameters are as above except that you have to pass the branch `br` f
     For ODE problems, it is more efficient to use the Matrix based Bordered Linear Solver passing the option `bdlinsolver = MatrixBLS()`
 
 !!! tip "start_with_eigen"
-    It is recommended that you use the option `start_with_eigen = true`
+    It is recommended that you use the option `start_with_eigen = false`
 """
 function continuation(br::AbstractBranchResult,
                         ind_bif,
@@ -439,19 +439,12 @@ function continuation(br::AbstractBranchResult,
     # options to detect codim2 bifurcations
     compute_eigen_elements = options_cont.detect_bifurcation > 0
     _options_cont = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; update_minaug_every_step, kwargs...)
+    my_args = (; start_with_eigen, compute_eigen_elements, update_minaug_every_step)
 
     if br.specialpoint[ind_bif].type == :hopf
-        return continuation_hopf(prob, br, ind_bif, lens2, _options_cont;
-            start_with_eigen,
-            compute_eigen_elements,
-            update_minaug_every_step,
-            kwargs...)
+        return continuation_hopf(prob, br, ind_bif, lens2, _options_cont; my_args..., kwargs...)
     else
-        return continuation_fold(prob, br, ind_bif, lens2, _options_cont;
-            start_with_eigen,
-            compute_eigen_elements,
-            update_minaug_every_step,
-            kwargs...)
+        return continuation_fold(prob, br, ind_bif, lens2, _options_cont; my_args..., kwargs...)
     end
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -585,12 +578,10 @@ _correct_event_labels(contres::ContResult) = contres # TODO: find a way to remov
 _correct_event_labels(::DCResult) = error("`_correct_event_labels` is not implemented for a deflated continuation result (::DCResult).")
 
 function _correct_event_labels(contres::ContResult{Tkind}) where {Tkind <: Union{FoldCont, HopfCont}}
-    if Tkind == FoldCont
-        conversion = Dict(:bp => :bt, :hopf => :zh, :fold => :cusp, :nd => :nd, :btbp => :bt)
+    conversion = if Tkind == FoldCont
+        Dict(:bp => :bt, :hopf => :zh, :fold => :cusp, :nd => :nd, :btbp => :bt)
     elseif Tkind == HopfCont
-        conversion = Dict(:bp => :zh, :hopf => :hh, :fold => :nd, :nd => :nd, :ghbt => :bt, :btgh => :bt, :btbp => :bt)
-    else
-        throw("Error! this should not occur. Please open an issue on the website of BifurcationKit.jl")
+        Dict(:bp => :zh, :hopf => :hh, :fold => :nd, :nd => :nd, :ghbt => :bt, :btgh => :bt, :btbp => :bt)
     end
     for (ind, bp) in pairs(contres.specialpoint)
         if bp.type in keys(conversion)

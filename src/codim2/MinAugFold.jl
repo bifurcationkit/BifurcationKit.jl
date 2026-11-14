@@ -51,19 +51,18 @@ Compute the solution (v, σ) of
 and the same for the adjoint system with solution (w, τ).
 """
 function _compute_bordered_vectors(𝐅::FoldMinimallyAugmentedFormulation, J, J★)
-    𝒯 = eltype(𝐅)
-    (; v, w, itv, itw) = __compute_bordered_vectors_fold(𝐅.linbdsolver, 𝐅.linbdsolverAdjoint, J, J★, 𝐅.a, 𝐅.b, 𝐅.zero, 𝒯)
+    (; v, w, itv, itw) = __compute_bordered_vectors_fold(𝐅.linbdsolver, 𝐅.linbdsolverAdjoint, J, J★, 𝐅.a, 𝐅.b, 𝐅.zero, eltype(𝐅))
     return (; v, w, itv, itw, JAd_at_xp = J★)
 end
 
-function __compute_bordered_vectors_fold(linbdsolver, linbdsolver_adjoint, J, J★, a, b, _zero_vector, 𝒯)
+function __compute_bordered_vectors_fold(bd_linear_solver, bd_linear_solver_for_adjoint, J, J★, a, b, _zero_vector, 𝒯)
     # we solve Jv + a σ1 = 0 with <b, v> = 1
     # the solution is v = -σ1 J\a with σ1 = -1/<b, J\a>
-    v, _, cv, itv = linbdsolver(J, a, b, zero(𝒯), _zero_vector, one(𝒯))
+    v, _, cv, itv = bd_linear_solver(J, a, b, zero(𝒯), _zero_vector, one(𝒯))
     ~cv && @debug "Bordered linear solver for J did not converge."
     # we solve J'w + b σ2 = 0 with <a, w> = 1
     # the solution is w = -σ2 J'\b with σ2 = -1/<a, J'\b>
-    w, _, cv, itw = linbdsolver_adjoint(J★, b, a, zero(𝒯), _zero_vector, one(𝒯))
+    w, _, cv, itw = bd_linear_solver_for_adjoint(J★, b, a, zero(𝒯), _zero_vector, one(𝒯))
     ~cv && @debug "Bordered linear solver for J' did not converge."
     return (; v, w, itv, itw)
 end
@@ -89,11 +88,11 @@ function _get_bordered_terms(𝐅::FoldMinimallyAugmentedFormulation, x, p::𝒯
     ϵₚ = ϵₓ = ϵⱼ = 𝒯(δ)
     ################### computation of σx σp ####################
     dₚF = minus(residual(𝐅.prob_vf, x, set(par, lens, p + ϵₚ)),
-                residual(𝐅.prob_vf, x, set(par, lens, p - ϵₚ)))
+                residual(𝐅.prob_vf, x, set(par, lens, p - ϵₚ))) #TODO: use R01
     VI.scale!(dₚF, 𝒯(1 / (2ϵₚ)))
 
     ∂Jv∂p = minus(apply(jacobian(𝐅.prob_vf, x, set(par, lens, p + ϵⱼ)), v),
-                  apply(jacobian(𝐅.prob_vf, x, set(par, lens, p - ϵⱼ)), v));
+                  apply(jacobian(𝐅.prob_vf, x, set(par, lens, p - ϵⱼ)), v)); #TODO: use R11
     VI.scale!(∂Jv∂p, 𝒯(1/(2ϵⱼ)))
     σₚ = -VI.inner(w, ∂Jv∂p)
 
@@ -104,7 +103,6 @@ function jacobian(pdpb::FoldMAProblem{Tprob, MinAugMatrixBased}, X::AbstractVect
     𝐅 = get_formulation(pdpb)
     x = @view X[begin:end-1]
     p = X[end]
-
     (;J_at_xp, JAd_at_xp, dₚF, σₚ, ϵₓ, v, w, par0) = _get_bordered_terms(𝐅, x, p, par)
 
     u1 = apply_jacobian(𝐅.prob_vf, x + ϵₓ * v, par0, w, true) # jacobian adjoint
@@ -430,20 +428,18 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     𝐅.CP = one(𝒯)
     𝐅.ZH = 1
 
-    # eigen solver
-    eigsolver = FoldEig(getsolver(opt_fold_cont.newton_options.eigsolver), prob_fold)
+    eigensolver = FoldEig(getsolver(opt_fold_cont.newton_options.eigsolver), prob_fold)
 
-    # define event for detecting codim 2 bifurcations
-    # couple it with user passed events
+    # define event for detecting codim 2 bifurcations, couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_cusp_from_fold, compute_eigen_elements, ("bt", "cusp"), 0)
-        event = PairOfEvents(event_bif, DiscreteEvent(1, test_zh_from_fold, false, ("zh",)))
-    if isnothing(event_user) # TODO: TYPE UNSTABLE
+    event_bt = ContinuousEvent(2, test_continuous_event_from_fold, compute_eigen_elements, ("bt", "cusp"), 0)
+    event_codim2 = if isnothing(event_user) # TODO: TYPE UNSTABLE
+        PairOfEvents(event_bt, DiscreteEvent(1, test_discrete_event_from_fold, compute_eigen_elements, ("zh",)))
     else
-        event = SetOfEvents(event_bif, DiscreteEvent(1, test_zh_from_fold, false, ("zh",)), event_user)
+        SetOfEvents(event_bt, DiscreteEvent(1, test_discrete_event_from_fold, compute_eigen_elements, ("zh",)), event_user)
     end
 
-    # TODO remove this hack
+    # TODO remove this hack par dispatch
     if prob isa AbstractPeriodicOrbitProblem
         _plotsol = modify_po_plot(prob_fold, getparams(prob_fold), getlens(prob_fold); plot_solution = plot_solution(prob))
         prob_fold = re_make(prob_fold, plot_solution = _plotsol)
@@ -452,13 +448,13 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     # solve the Fold equations
     br = continuation(
         prob_fold, alg,
-        (@set opt_fold_cont.newton_options.eigsolver = eigsolver);
+        (@set opt_fold_cont.newton_options.eigsolver = eigensolver);
         linear_algo = BorderingBLS(solver = opt_fold_cont.newton_options.linsolver, check_precision = false),
         kwargs...,
         kind,
         normC,
         finalise_solution = get(kwargs, :finalise_solution, finalise_default),
-        event
+        event = event_codim2,
         )
     @assert ~isnothing(br) "Empty branch!"
     return _correct_event_labels(br)
@@ -501,7 +497,6 @@ function continuation_fold(prob,
 
         # jacobian adjoint at bifurcation point
         L★ = has_adjoint(prob) ? jacobian_adjoint(prob, bifpt.x, parbif) : transpose(L)
-
         # computation of zero adjoint eigenvector
         ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, br.contparams.newton_options.eigsolver; nev = nev, verbose = options_cont.newton_options.verbose)
         ζad = real.(ζ★)
@@ -542,7 +537,7 @@ function _init_fold_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_
 
     (; v, w, itv, itw) = __compute_bordered_vectors_fold(bdlinsolver, bdlinsolver_adjoint, L, L★, a, b, VI.zerovector(a), 𝒯)
 
-    @debug "RIGHT EIGENVECTORS" itv norminf(residual(prob, u0, par₀)) norminf(apply(L, v)) norminf(apply(L★, w))
+    @debug "RIGHT EIGENVECTORS" (itv, itw) norminf(residual(prob, u0, par₀)) norminf(apply(L, v)) norminf(apply(L★, w))
 
     ζad = w; VI.scale!(ζad, 1 / normC(ζad))
     ζ   = v; VI.scale!(ζ,   1 / normC(ζ))
@@ -551,7 +546,7 @@ function _init_fold_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_
 end
 
 # Zero-Hopf test function for the Fold functional
-function test_zh_from_fold(iter, state)
+function test_discrete_event_from_fold(iter, state)
     if isnothing(state.eigvals)
         iter.prob.prob.ZH = 1
     else
@@ -563,7 +558,7 @@ function test_zh_from_fold(iter, state)
 end
 
 # Bogdanov-Takens / Cusp test function for the Fold functional
-function test_bt_cusp_from_fold(iter, state)
+function test_continuous_event_from_fold(iter, state)
     probma = getprob(iter)
     𝐅 = get_formulation(probma)
 

@@ -13,7 +13,7 @@ finalise_event!(event_point, ::AbstractEvent, it, state, success) = event_point
 default_finalise_event!(event_point, it, state, success) = event_point
 
 # whether the event requires computing eigen-elements
-@inline compute_eigen_elements(::AbstractEvent) = false
+@inline compute_eigenelements(::AbstractEvent) = false
 
 length(::AbstractEvent) = throw("length not implemented")
 
