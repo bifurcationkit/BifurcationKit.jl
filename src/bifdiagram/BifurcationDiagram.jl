@@ -33,7 +33,9 @@ end
 
 # getters
 @inline level(node::BifDiagNode) = node.level
-hasbranch(tree::BifDiagNode) = ~isnothing(tree.γ)
+hasbranch(br::AbstractBranchResult) = true
+hasbranch(::EmptyBranch) = false
+hasbranch(tree::BifDiagNode) = ~isnothing(tree.γ) && hasbranch(tree.γ)
 get_branch(tree::BifDiagNode) = tree.γ
 from(tree::BifDiagNode) = from(tree.γ)
 add!(tree::BifDiagNode, γ::AbstractBranchResult, level::Int, code::Int) = push!(tree.child, BifDiagNode(level, code, γ, BifDiagNode[]))
@@ -83,7 +85,7 @@ Return the part of the diagram corresponding to the indbif-th bifurcation point 
 function get_branches_from_BP(diagram::BifDiagNode, indbif::Int)
     # parameter value at the bp
     p = get_branch(diagram).specialpoint[indbif].param
-    return BifDiagNode[br for br in diagram.child if from(br).p == p]
+    return BifDiagNode[br for br in diagram.child if ~isnothing(from(br)) && from(br).p == p]
 end
 
 """
@@ -201,7 +203,7 @@ function bifurcationdiagram!(prob::AbstractBifurcationProblem,
         try
             if pt.step > 1 && (pt.type in (:bp, :nd, :pd)) && filter_bif_points(prob, γ0, pt)
                 if verbose
-                    println("─"^80*"\n──▶ New branch, level = $(level+1), dim(Kernel) = ", 
+                    print("─"^80*"\n──▶ New branch, level = $(level+1), dim(Kernel) = ", 
                                     kernel_dimension(pt), 
                                     ", code = $code, from bp #", id,
                                     " at p = ", pt.param, 
@@ -209,18 +211,19 @@ function bifurcationdiagram!(prob::AbstractBifurcationProblem,
                 end
                 γ = _lets_branch_from_bif_point(γ0, id, pt, level, options; kwargs...)
                 add!(node, γ, level+1, id)
-                if ~isnothing(γ) && verbose 
-                    printstyled(color = :green, "────▶ From ", type(from(γ)), "\n")
+
+                if verbose && ~isnothing(γ) 
+                    ~isnothing(from(γ)) && printstyled(color = :green, "-", type(from(γ)))
                 end
-                verbose && _show(stdout, γ0.specialpoint[id], id)
-                
-                if ~isnothing(γ) && ~halfbranch && ~(γ isa Branch{<: Any, <: Any, <: Vector{ <: ContResult}})
+                verbose && (println();_show(stdout, γ0.specialpoint[id], id))
+
                 # for Transcritical / Pitchfork bifurcation, we compute the other branch
+                if ~isnothing(γ) && hasbranch(γ) && ~halfbranch && ~(γ isa Branch{<: Any, <: Any, <: Vector{ <: ContResult}})
                     bp = from(γ)
                     if bp isa Transcritical
                         γ = _lets_branch_from_bif_point(γ0, id, pt, level, options; _dsfactor = -1, kwargs...)
                         add!(node, γ, level+1, id)
-                    elseif bp isa Pitchfork
+                    elseif (bp isa Pitchfork) #|| (bp isa PeriodDoublingPO)
                         γ = _lets_branch_from_bif_point(γ0, id, pt, level, options; _ampfactor = -1, kwargs...)
                         add!(node, γ, level+1, id)
                     end

@@ -67,6 +67,36 @@ function ns_point(br::AbstractResult{Tkind, Tprob}, index::Int) where {Tkind <: 
     return BorderedArray(_copy(saved_solution(specialpoint.x)), [specialpoint.param, ω])
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# specific test-event function for fold continuation
+function test_continuous_event_from_fold(iter::ContIterable{FoldPeriodicOrbitCont, <: FoldMAProblem{<: FoldMinimallyAugmentedFormulation{<: PeriodicOrbitFunctionalColl}}}, state)
+    probma = getprob(iter)
+    𝐅 = get_formulation(probma)
+
+    # expression of the jacobian
+    zu = getx(state)
+    x = getvec(zu, 𝐅) # fold point
+    newpar = getparams(iter, state)
+    J = jacobian(𝐅.prob_vf, x, newpar)
+    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J)
+
+    bd_vec = _compute_bordered_vectors(𝐅, J, J★)
+
+    # compute new b
+    ζ = bd_vec.v
+    VI.scale!(ζ, 1 / 𝐅.norm(ζ))
+
+    # compute new a
+    ζ★ = bd_vec.w
+    VI.scale!(ζ★, 1 / 𝐅.norm(ζ★))
+
+    # test for cusp
+    𝐅.CP = getp(state.τ)
+    # test for R1
+    coll = get_discretization(𝐅.prob_vf)
+    𝐅.BT = ∫(coll, ζ★, ζ)
+    return 𝐅.BT, 𝐅.CP
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function continuation(br::AbstractResult{Tkind, Tprob},
                       ind_bif::Int64,
                       lens2::AllOpticTypes,

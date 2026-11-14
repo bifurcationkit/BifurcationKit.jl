@@ -276,7 +276,7 @@ function newton_palc(iter::AbstractContinuationIterable,
         else
             x = minus!!(x, u)
             p = clamp(p - up, p_min, p_max)
-            _copyto!(res_f, residual(prob, x, set(par, paramlens, p)))
+            residual!(prob, res_f, x, set(par, paramlens, p))
             res_n  = N(x, p); res = normAC(res_f, res_n)
         end
 
