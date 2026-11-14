@@ -82,7 +82,7 @@ function compute_eigenvalues(eigsolver::AbstractEigenSolver, iter::ContIterable,
     n = state.n_unstable[2]
     nev_ = max(n + 5, getcontparams(iter).nev)
     @debug "Computing spectrum..."
-    eiginfo = compute_eigenvalues(eigsolver, iter, state, getx(state), setparam(iter, getp(state)), nev_; kwargs...)
+    eiginfo = compute_eigenvalues(eigsolver, iter, state, getx(state), getparams(iter, state), nev_; kwargs...)
     (; isstable, n_unstable, n_imag) = is_stable(getcontparams(iter), eiginfo[1])
     return eiginfo, isstable, n_unstable, n_imag, eiginfo[3]
 end

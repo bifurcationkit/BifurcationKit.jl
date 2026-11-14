@@ -338,7 +338,7 @@ function save!(br::ContResult,
     # save solution
     if (it.contparams.save_sol_every_step > 0 && 
         (mod_counter(state.step, it.contparams.save_sol_every_step)) ||  ~not_done(it, state, false))
-        push!(br.sol, (x = save_solution(getprob(it), _copy(getx(state)), setparam(getprob(it), getp(state))),
+        push!(br.sol, (x = save_solution(getprob(it), _copy(getx(state)), getparams(it, state)),
                        p = getp(state),
                        step = state.step))
     end
@@ -377,7 +377,7 @@ function ContResult(iter::AbstractContinuationIterable,
     return _contresult(iter, state,
                         pt,
                         get_state_summary(iter, state), 
-                        save_solution(getprob(iter), _copy(getx(state)), setparam(iter, getp(state))), 
+                        save_solution(getprob(iter), _copy(getx(state)), getparams(iter, state)),
                         getcontparams(iter))
 end
 

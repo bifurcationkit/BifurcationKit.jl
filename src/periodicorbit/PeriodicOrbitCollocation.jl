@@ -1492,7 +1492,7 @@ end
 
 function update!(wrap::PeriodicOrbitFunctionalColl, iter, state)
     coll = get_discretization(wrap)
-    return update_po_coll!(coll, getx(state), setparam(iter, getp(state)), iter, state)
+    return update_po_coll!(coll, getx(state), getparams(iter, state), iter, state)
 end
 
 function restore_problem!(wrap::PeriodicOrbitFunctionalColl, x::POSavedSolutionAndState, pars)

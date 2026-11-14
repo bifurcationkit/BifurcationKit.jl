@@ -312,7 +312,7 @@ function BK.update!(prob::BVPBifProblem{ <: DiscretizedBVP{ Tmodel, <: Collocati
                     update_pred = true) where {Tmodel <: BVPModel, Tkind}
     d_bvp = get_bvp(prob)
     bvpsol = BK._copy(BK.getx(state))
-    __update_bvp_coll!(d_bvp, bvpsol, BK.setparam(iter, BK.getp(state)), iter, state)
+    __update_bvp_coll!(d_bvp, bvpsol, BK.getparams(iter, state), iter, state)
 end
 
 function BK.update!(prob::BVPBifProblem{ <: DiscretizedBVP{ Tmodel, <: Collocation}},

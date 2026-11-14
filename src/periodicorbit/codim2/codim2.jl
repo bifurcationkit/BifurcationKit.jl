@@ -209,14 +209,8 @@ end
 function __user_record_solution_periodic_orbit(pbwrap, ::UserPassedFunction, iter::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state)
     probma = getprob(iter)
     𝐌𝐚 = get_formulation(probma)
-    lens1, lens2 = get_lenses(probma)
     u = getx(state)
-
-    p2 = getp(state)
-    p1 = get_parameter(u, 𝐌𝐚)
-    par = getparams(probma)
-    newpar = set(par, lens1, p1)
-    newpar = set(newpar, lens2, p2)
+    newpar = getparams(iter, state)
     po = getvec(u, 𝐌𝐚) # periodic orbit
     return pbwrap.recordFromSolution(po, (prob = get_discretization(pbwrap), p = newpar); iter, state)
 end

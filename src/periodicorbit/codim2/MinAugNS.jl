@@ -452,15 +452,12 @@ end
 function test_ch_from_ns(iter, state)
     𝐏𝐛 = getprob(iter)
     𝐍𝐒 = get_formulation(𝐏𝐛)
-    lens1, lens2 = get_lenses(𝐏𝐛)
+    lens1, _ = get_lenses(𝐏𝐛)
 
     z = getx(state)
     x = getvec(z, 𝐍𝐒)   # NS point
     p1, ω = getp(z, 𝐍𝐒) # first parameter
-    p2 = getp(state)    # second parameter
-    par = getparams(𝐏𝐛)
-    newpar = set(par, lens1, p1)
-    newpar = set(newpar, lens2, p2)
+    newpar = getparams(iter, state)
 
     ns0 = NeimarkSacker(copy(x), nothing, p1, ω, newpar, lens1, nothing, nothing, nothing, :none)
     newton_options = 𝐍𝐒.newton_options
@@ -486,12 +483,8 @@ function compute_eigenvalues(eig::HopfEig,
                             par,
                             nev = getcontparams(iter).nev; k...)
     𝐏𝐛 = getprob(iter)
-    lens1, lens2 = get_lenses(𝐏𝐛)
     x = getvec(u0, get_formulation(𝐏𝐛))        # ns point
-    p1, ω = getp(u0, get_formulation(𝐏𝐛))      # first parameter
-    p2 = getp(state.z)                         # second parameter
-    par = getparams(𝐏𝐛)
     # u0 === getx(state): this should be true
-    newpar = _set(par, (lens1, lens2), (p1, p2))
+    newpar = getparams(iter, state)
     compute_eigenvalues(eig.eigsolver, iter, state, x, newpar, nev; k...)
 end

@@ -43,7 +43,7 @@ end
     wrap = getprob(iter)
     twprob = get_discretization(wrap)
     prob = twprob.prob_vf
-    Mass = getmassmatrix(prob, getx(state), setparam(iter, getp(state)))
+    Mass = getmassmatrix(prob, getx(state), getparams(iter, state))
     J = jacobian(wrap, u0, par)
     eig = eigw.eigensolver
     return eig(J[1:end-twprob.nc, 1:end-twprob.nc], Mass, nev; kw...)
@@ -99,7 +99,7 @@ end
     wrap = getprob(iter)
     twprob = get_discretization(wrap)
     prob = twprob.prob_vf
-    Mass = getmassmatrix(prob, getx(state), setparam(iter, getp(state)))
+    Mass = getmassmatrix(prob, getx(state), getparams(iter, state))
     J = jacobian(wrap, u0, par)
     eig = geigw.eigensolver
     return eig(J, SPA.blockdiag(Mass, SPA.sparse(LA.I, twprob.nc, twprob.nc)), nev; kw...)

@@ -474,10 +474,10 @@ function update!(wrap::PeriodicOrbitFunctionalSh{ <: PoincareShooting}, iter, st
     if success && mod_counter(step, update_section_every_step) && bisection == false
         @debug "[Periodic orbit] update section"
         xm = get_time_slices(psh, _copy(z.u)) 
-        updatesection!(psh, z.u, setparam(wrap, z.p))
+        updatesection!(psh, z.u, getparams(iter, state))
         M = get_mesh_size(psh)
         new_po = reduce(vcat, [R(psh, xm[:, k], k) for k in 1:M]) # this has vanishing residual
-        # @assert norminf(residual(wrap, new_po, setparam(wrap, z.p))) < 1e-6
+        # @assert norminf(residual(wrap, new_po, getparams(iter, state))) < 1e-6
         # the E map has changed, recompute the predictor
         _copyto!(z.u, new_po)
         getpredictor!(state, iter)

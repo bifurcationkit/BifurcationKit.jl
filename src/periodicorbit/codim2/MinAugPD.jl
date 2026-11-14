@@ -474,12 +474,7 @@ function compute_eigenvalues(eig::FoldEig,
                             u0,
                             par,
                             nev = getcontparams(iter).nev; k...)
-    𝐏𝐛 = getprob(iter)
-    lens1, lens2 = get_lenses(𝐏𝐛)
     x = getvec(u0)
-    p1 = getp(u0)      # first parameter
-    p2 = getp(state.z) # second parameter
-    par = getparams(𝐏𝐛)
-    newpar = _set(par, (lens1, lens2), (p1, p2))
+    newpar = getparams(iter, state)
     compute_eigenvalues(eig.eigsolver, iter, state, x, newpar, nev; k...)
 end

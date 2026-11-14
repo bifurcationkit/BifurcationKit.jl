@@ -181,7 +181,7 @@ function update!(wrap::Union{PeriodicOrbitFunctionalSh, PeriodicOrbitFunctionalT
     if success && mod_counter(step, update_section_every_step) && bisection == false
         @debug "[Periodic orbit] update section"
         # Trapeze and Shooting need the parameters for section update:
-        updatesection!(prob, z.u, setparam(wrap, z.p))
+        updatesection!(prob, z.u, getparams(iter, state))
     end
     return true
 end
