@@ -555,7 +555,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
         _copy(eigenvec),    # this is b ≈ null space of  J - iω M
         options_newton.linsolver,
         # do not change linear solver if user provides it
-        @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options_newton.linsolver : bdlinsolver.solver);
+        bdlinsolver;
         linsolve_adjoint = linsolve_adjoint,
         linbdsolve_adjoint = bdlinsolver_adjoint,
         usehessian,

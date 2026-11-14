@@ -405,7 +405,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
             _copy(eigenvec),    # carefull b = right null vector
             options_newton.linsolver,
             # do not change linear solver if user provides it
-            @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options_newton.linsolver : bdlinsolver.solver);
+            bdlinsolver;
             linbdsolve_adjoint = bdlinsolver_adjoint,
             usehessian,
             _norm = normC,

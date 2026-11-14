@@ -348,7 +348,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
             _copy(eigenvec_ad),
             newton_options.linsolver,
             # do not change linear solver if user provides it
-            @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? newton_options.linsolver : bdlinsolver.solver);
+            bdlinsolver;
             linbdsolve_adjoint = bdlinsolver_adjoint,
             usehessian,
             _norm = normC,

@@ -79,7 +79,7 @@ function _compute_bordered_vectors(𝐏𝐝::PeriodDoublingMinimallyAugmentedFor
 end
 
 function __compute_bordered_vectors_pd(linbdsolver, linbdsolver_adjoint, JPD, JPD★, a, b, _zero_vector, 𝒯)
-    # we solve JPD v + a σ1 = 0 with <b, v> = 1 ; i.e. N[v, σ1] = [0, 1] 
+    # we solve JPD v + a σ1 = 0 with <b, v> = 1 ; i.e. N[v, σ1] = [0, 1]
     v, _, cv, itv = linbdsolver(JPD, a, b, zero(𝒯), _zero_vector, one(𝒯))
     ~cv && @debug "[PD] Bordered linear solver for JPD did not converge."
     # we solve JPD' w + b σ2 = 0 with <a, w> = 1 ; i.e. Nᵗ[w, σ2] = [0, 1]
@@ -328,7 +328,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
             _copy(eigenvec_ad),
             newton_options.linsolver,
             # do not change linear solver if user provides it
-            @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? newton_options.linsolver : bdlinsolver.solver);
+            bdlinsolver;
             linbdsolve_adjoint = bdlinsolver_adjoint,
             usehessian,
             _norm = normC,
@@ -459,7 +459,7 @@ function test_gpd_cp_from_pd(iter, state)
     ζ★, _, cv, it = test_ma(𝐏𝐝, JPD★, b, a, zero(𝒯), 𝐏𝐝.zero, one(𝒯), 𝐏𝐝.linbdsolverAdjoint)
     ~cv && @debug "Linear solver for Pdᵗ did not converge."
     ζ★ ./= norm(ζ★)
-    𝐏𝐝.R2 = LA.dot(ζ★, ζ)
+    𝐏𝐝.R2 = LA.dot(ζ★, ζ) # TODO: no sure if we need to properly compute the integral for collocation
 
     p1 = get_parameter(zu, 𝐏𝐝)
     pd0 = PeriodDoubling(copy(x), nothing, p1, newpar, get_lenses(𝐏𝐛)[1], nothing, nothing, nothing, :none)

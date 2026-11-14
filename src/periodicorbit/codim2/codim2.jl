@@ -167,14 +167,12 @@ is_supercritical(br::AbstractResult{<: NSPeriodicOrbitCont}, ind::Int) = real(br
 is_supercritical(br::AbstractResult{<: PDPeriodicOrbitCont}, ind::Int) = real(br.GPD[ind]) < 0
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function _correct_event_labels(contres::ContResult{<: Union{FoldPeriodicOrbitCont, PDPeriodicOrbitCont, NSPeriodicOrbitCont}})
-    if contres.prob.prob isa FoldMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :R1, :hopf => :foldNS, :fold => :cusp, :nd => :nd, :pd => :foldpd, :bt => :R1, :zh => :R1, :btcusp => :R1, :ns => :R1)
-    elseif contres.prob.prob isa PeriodDoublingMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :foldFlip, :hopf => :pdNS, :pd => :R2, :gpdR2 => :R2)
-    elseif contres.prob.prob isa NeimarkSackerMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :foldNS, :hopf => :nsns, :pd => :pdNS, :R1ch => :R1, :fold => :R1)
-    else
-        throw("Error! this should not occur. Please open an issue on the website of BifurcationKit.jl")
+    conversion = if get_formulation(getprob(contres)) isa FoldMinimallyAugmentedFormulation
+        Dict(:bp => :R1, :hopf => :foldNS, :fold => :cusp, :nd => :nd, :pd => :foldpd, :bt => :R1, :zh => :foldNS, :btcusp => :R1, :ns => :foldNS)
+    elseif get_formulation(getprob(contres)) isa PeriodDoublingMinimallyAugmentedFormulation
+        Dict(:bp => :foldFlip, :hopf => :pdNS, :pd => :R2, :gpdR2 => :R2)
+    elseif get_formulation(getprob(contres)) isa NeimarkSackerMinimallyAugmentedFormulation
+        Dict(:bp => :foldNS, :hopf => :nsns, :pd => :pdNS, :R1ch => :R1, :fold => :R1)
     end
     for (ind, bp) in pairs(contres.specialpoint)
         if bp.type in keys(conversion)
