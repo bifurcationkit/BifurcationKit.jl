@@ -135,7 +135,6 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
                              kwargs...)
     prob = getprob(iter)
     par = getparams(prob)
-    ϵ = getdelta(prob)
     paramlens = getlens(iter)
     contparams = getcontparams(iter)
     𝒯 = eltype(iter)
@@ -215,13 +214,12 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
         end
 
         p = clamp(p, p_min, p_max)
-        _copyto!(res_f, residual(prob, x, set(par, paramlens, p)))
+        residual!(prob, res_f, x, set(par, paramlens, p))
         res = normN(res_f)
 
         if _static_cond_iterative
             J = jacobian(prob, x, set(par, paramlens, p))
-            _copyto!(dFdp, residual(prob, x, set(par, paramlens, p + ϵ)))
-            dFdp = minus!!(dFdp, res_f); dFdp = VI.scale!!(dFdp, 1 / ϵ)
+            R01!(FiniteDifferences(), prob, dFdp, x, par, p, res_f)
             # A = hcat(J, dFdp); A = vcat(A, ϕ')
             # ϕ .= A \ vcat(zero(x), 1)
             u, up, flag, itlinear2 = linsolver(J, dFdp, ϕ.u, ϕ.p, zero(x), one(𝒯), one(𝒯), one(𝒯)) # reminder: ξu, ξp

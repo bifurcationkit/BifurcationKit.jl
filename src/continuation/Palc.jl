@@ -195,7 +195,6 @@ function newton_palc(iter::AbstractContinuationIterable,
                     kwargs...)
     prob = getprob(iter)
     par = getparams(prob)
-    ϵ = getdelta(prob)
     paramlens = getlens(iter)
     contparams = getcontparams(iter)
     θ = getθ(iter)
@@ -248,8 +247,8 @@ function newton_palc(iter::AbstractContinuationIterable,
                 # x_pred = x - α * u
                 _copyto!(x_pred, x); x_pred = VI.add!!(x_pred, u, -α)
 
-                p_pred = p - α * up
-                _copyto!(res_f, residual(prob, x_pred, set(par, paramlens, p_pred)))
+                p_pred = clamp(p - α * up, p_min, p_max)
+                residual!(prob, res_f, x_pred, set(par, paramlens, p_pred))
 
                 res_n  = N(x_pred, p_pred)
                 res = normAC(res_f, res_n)
@@ -261,8 +260,7 @@ function newton_palc(iter::AbstractContinuationIterable,
                     line_step = true
                     _copyto!(x, x_pred)
 
-                    # p = p_pred
-                    p  = clamp(p_pred, p_min, p_max)
+                    p = p_pred
                 else
                     α /= 2
                 end
@@ -270,7 +268,7 @@ function newton_palc(iter::AbstractContinuationIterable,
             # the linesearch failed: res, res_f, res_n still hold the last rejected trial.
             # Recompute them at the accepted point (x, p), like `res = res0` in pde2path's nloopext.m
             if !line_step
-                _copyto!(res_f, residual(prob, x, set(par, paramlens, p)))
+                residual!(prob, res_f, x, set(par, paramlens, p))
                 res_n  = N(x, p); res = normAC(res_f, res_n)
             end
         else

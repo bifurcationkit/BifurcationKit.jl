@@ -8,7 +8,7 @@ import BifurcationKit: AbstractBifurcationProblem,
                        plot_solution, record_from_solution, save_solution, update!,
                        _getvectortype, getu0, getparams, getlens, getparam, setparam, _get,
                        is_symmetric, re_make, set,
-                       residual, jacobian, isinplace
+                       residual, residual!, jacobian, isinplace
 """
 $(TYPEDEF)
 
@@ -29,6 +29,7 @@ $(TYPEDFIELDS)
 - `record_from_solution(pb)` calls `pb.recordFromSolution`
 - `plot_solution(pb)` calls `pb.plotSolution`
 - `residual(pb, x, p)` computes the BVP residual
+- `residual!(pb, o, x, p)` computes the BVP residual in-place
 - `jacobian(pb, x, p)` computes the BVP jacobian
 
 ## Constructors
@@ -133,6 +134,11 @@ BK.record_from_solution(prob::BVPBifProblem{Tbvp, Tjac, Tu, Tp, Tl, Tplot, Nothi
 
 # Residual - delegate to the DiscretizedBVP
 residual(prob::BVPBifProblem, x, p) = bvp_residual(get_bvp(prob), x, p)
+
+function residual!(prob::BVPBifProblem, o, x, p)
+    BK._copyto!(o, bvp_residual(get_bvp(prob), x, p))
+    return o
+end
 
 # Adjoint Support (required for branch switching and normal forms)
 # For now, we assume no easy adjoint is available for arbitrary BVPs
