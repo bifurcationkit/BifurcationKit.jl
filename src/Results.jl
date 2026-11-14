@@ -343,7 +343,7 @@ function eigenvec(br::AbstractBranchResult, ind::Int, indev::Int)
     if br.eig[ind+1].step != ind
         error("Error in indexing eigenvalues. Please open an issue on the website.")
     end
-    return geteigenvector(br.contparams.newton_options.eigsolver, br.eig[ind+1].eigenvecs, indev)
+    return geteigenvector(geteigensolver(br), br.eig[ind+1].eigenvecs, indev)
 end
 
 @inline get_lens_symbol(br::AbstractBranchResult) = get_lens_symbol(getlens(br))
@@ -455,6 +455,7 @@ getprob(br::Branch) = getprob(_firstbranch(getbranches(br)))
 getalg(br::Branch) = getalg(_firstbranch(getbranches(br)))
 getkind(br::Branch) = getkind(getbranches(br))
 getcontparams(br::Branch) = getcontparams(_firstbranch(getbranches(br)))
+geteigensolver(br::Branch) = geteigensolver(getcontparams(br))
 
 """
 $(TYPEDSIGNATURES)

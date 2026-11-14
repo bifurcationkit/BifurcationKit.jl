@@ -2,7 +2,7 @@ function continuation(prob::AbstractDAEBifProblem,
                       alg::AbstractContinuationAlgorithm,
                       contparams::ContinuationPar;
                       kwargs...)
-    eigsolver = contparams.newton_options.eigsolver
+    eigsolver = geteigensolver(contparams)
     eigsolver_dae = _to_dae_eigen(eigsolver)
     contparams_dae = @set contparams.newton_options.eigsolver = eigsolver_dae
     _continuation(prob, alg, contparams_dae; kwargs...)

@@ -151,7 +151,7 @@ function _get_bifurcation_type(it::ContIterable,
 end
 
 # this allows for dispatch on eigensolver type
-get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}) where T = get_bifurcation_type(it, state, status, interval, it.contparams.newton_options.eigsolver)
+get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}) where T = get_bifurcation_type(it, state, status, interval, geteigensolver(it))
 
 """
 Function to locate precisely bifurcation points using a bisection algorithm. We make sure that at the end of the algorithm, the state is just after the bifurcation point (in the s coordinate).

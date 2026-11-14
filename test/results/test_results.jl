@@ -11,8 +11,10 @@ f(u, p) = @. p.r * u - u^3
     contres = BK.continuation(prob, PALC(), opt)
     @test typeof(contres) <: BK.ContResult
 
-    # geteigensolver on ContResult
+    # geteigensolver on ContResult and ContIterable
     @test BK.geteigensolver(contres) == BK.geteigensolver(opt)
+    iter = BK.ContIterable(prob, PALC(), opt)
+    @test BK.geteigensolver(iter) == BK.geteigensolver(opt)
 
     bp = contres.specialpoint[1] # pitchfork bifurcation
 

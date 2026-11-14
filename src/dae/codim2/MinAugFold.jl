@@ -15,5 +15,5 @@ function compute_eigenvalues(eigsolver::FoldEig,
 end
 
 @views function (eig::FoldEig{Tp, <: EigenDAE})(Jma::AbstractMatrix, Mass, nev; k...) where {Tp}
-    eigenelts = eig.eigsolver(Jma[begin:end-1, begin:end-1], Mass, nev; k...)
+    return eig.eigsolver(Jma[begin:end-1, begin:end-1], Mass, nev; k...)
 end

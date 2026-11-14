@@ -376,7 +376,7 @@ function continuation(prob::TWModel,
     N = length(orbitguess)
     B = SPA.spdiagm(vcat(ones(N - prob.nc), zeros(prob.nc)))
     # convert eigsolver to generalised one
-    old_eigsolver = contParams.newton_options.eigsolver
+    old_eigsolver = geteigensolver(contParams)
     contParamsWave = @set contParams.newton_options.eigsolver = convert_to_wave_eigen_solver(eigsolver, old_eigsolver, B)
     # this is to remove this part from the arguments passed to continuation
     jac = _generate_jacobian(prob, prob.jacobian, orbitguess, getparams(prob); δ)

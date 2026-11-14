@@ -489,7 +489,7 @@ function continuation_fold(prob,
 
         # computation of zero eigenvector
         if bifpt.ind_ev > 0 && haseigenvector(br)
-            ζ .= real.( geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
+            ζ .= real.( geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
             VI.scale!(ζ, 1/normC(ζ))
         else
             error("No index for the eigenvalue has been saved.\nPlease open an issue on the website of BifurcationKit.")
@@ -498,7 +498,7 @@ function continuation_fold(prob,
         # jacobian adjoint at bifurcation point
         L★ = has_adjoint(prob) ? jacobian_adjoint(prob, bifpt.x, parbif) : transpose(L)
         # computation of zero adjoint eigenvector
-        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, br.contparams.newton_options.eigsolver; nev = nev, verbose = options_cont.newton_options.verbose)
+        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, geteigensolver(br); nev = nev, verbose = options_cont.newton_options.verbose)
         ζad = real.(ζ★)
         VI.scale!(ζad, 1 / real(VI.inner(ζ, ζ★))) # it can be useful to enforce real(), like for DDE
     else

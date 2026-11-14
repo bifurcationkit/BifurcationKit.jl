@@ -112,6 +112,7 @@ get_bordered_linsolver(iter::ContIterable) = get_bordered_linsolver(getalg(iter)
 @inline save_eigenvectors(it::ContIterable) = save_eigenvectors(it.contparams)
 
 @inline getcontparams(it::ContIterable) = it.contparams
+@inline geteigensolver(it::ContIterable) = geteigensolver(getcontparams(it))
 Base.length(it::ContIterable) = it.contparams.max_steps
 @inline isindomain(it::ContIterable, p) = it.contparams.p_min < p < it.contparams.p_max
 @inline is_on_boundary(it::ContIterable, p) = (it.contparams.p_min == p) || (p == it.contparams.p_max)

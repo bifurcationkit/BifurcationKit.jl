@@ -648,7 +648,7 @@ function continuation_hopf(prob,
         if ~haseigenvector(br)
             error("The branch contains no eigenvectors for the Hopf point.\nPlease provide one.")
         end
-        ζ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
+        ζ = geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
         VI.scale!(ζ, 1 / normC(ζ))
 
         # computation of adjoint eigenvalue
@@ -657,7 +657,7 @@ function continuation_hopf(prob,
         Mass = getmassmatrix(prob, bifpt.x, parbif)
         L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
 
-        ζ★, = _get_target_eigenvector_from_eigensolver(L★, conj(λ), br.contparams.newton_options.eigsolver; nev, verbose = options_cont.newton_options.verbose)
+        ζ★, = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(br); nev, verbose = options_cont.newton_options.verbose)
         ζad = VI.scale(ζ★, 1 / dot_with_mass(ζ★, Mass, ζ))
     else
         (; ζ, ζad) = _init_hopf_vectors_minaug(prob, bifpt.x, parbif, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)

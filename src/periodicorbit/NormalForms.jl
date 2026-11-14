@@ -65,13 +65,13 @@ function branch_normal_form(pbwrap,
     # let us compute the kernel
     λ = (br.eig[bifpt.idx].eigenvals[bifpt.ind_ev])
     verbose && print("├─ computing nullspace of Periodic orbit problem...")
-    ζ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
+    ζ = geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
     # we normalize it by the sup norm because it could be too small/big in L2 norm
     ζ ./= scaleζ(ζ)
     verbose && println("Done!")
 
     # compute the eigenvector for shooting problem, it is of dimension larger than the Poincaré return map.
-    floquetsolver = br.contparams.newton_options.eigsolver
+    floquetsolver = geteigensolver(br)
     ζ_a = floquetsolver(Val(:ExtractEigenVector), pbwrap, x0, setparam(br, bifpt.param), real.(ζ))
     ζs = reduce(vcat, ζ_a)
 
@@ -115,7 +115,7 @@ end
 
     # computing the non trivial null vector
     # get the scalar products
-    floquetsolver = br.contparams.newton_options.eigsolver
+    floquetsolver = geteigensolver(br)
     ζ1 = real(geteigenvector(floquetsolver, br.eig[bifpt.idx].eigenvecs, ind[1]))
     ζ2 = real(geteigenvector(floquetsolver, br.eig[bifpt.idx].eigenvecs, ind[2]))
     ζ1 ./= scaleζ(ζ1)
@@ -570,7 +570,7 @@ function period_doubling_normal_form(pbwrap,
     period = getperiod(pb, bifpt.x, pars)
 
     # let us compute the kernel
-    floquetsolver = br.contparams.newton_options.eigsolver
+    floquetsolver = geteigensolver(br)
     λ = (br.eig[bifpt.idx].eigenvals[bifpt.ind_ev])
     ζ = geteigenvector(floquetsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
     # we normalize it by the sup norm because it could be too small/big in L2 norm
@@ -608,12 +608,12 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh,
 
     # let us compute the kernel
     verbose && print("├─ computing nullspace of Periodic orbit problem...")
-    ζ₋₁ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev) .|> real
+    ζ₋₁ = geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev) .|> real
     ζ₋₁ ./= scaleζ(ζ₋₁)
     verbose && println("Done!")
 
     # compute the full eigenvector
-    floquetsolver = br.contparams.newton_options.eigsolver
+    floquetsolver = geteigensolver(br)
     ζ_a = floquetsolver(Val(:ExtractEigenVector), pbwrap, x0, setparam(br, bifpt.param), real.(ζ₋₁))
     ζs = reduce(vcat, ζ_a)
 

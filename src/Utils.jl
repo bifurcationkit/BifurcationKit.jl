@@ -88,7 +88,7 @@ function compute_eigenvalues(eigsolver::AbstractEigenSolver, iter::ContIterable,
 end
 
 function compute_eigenvalues(iter::ContIterable, state::ContState; kwargs...)
-    compute_eigenvalues(getcontparams(iter).newton_options.eigsolver, iter, state; kwargs...)
+    compute_eigenvalues(geteigensolver(iter), iter, state; kwargs...)
 end
 
 # same as previous but we save the eigen-elements in `state`
@@ -112,7 +112,7 @@ $(TYPEDSIGNATURES)
 
 Compute a jacobian by Finite Differences. Use the centered formula (f(x+δ) - f(x-δ))/2δ.
 """
-function finite_differences(F, x::AbstractVector; δ = 1e-9)
+function finite_differences(F, x::AbstractVector; δ = convert(VI.scalartype(x), 1e-9))
     N = length(x)
     Nf = length(F(x))
     J = zeros(VI.scalartype(x), Nf, N)
@@ -133,7 +133,7 @@ $(TYPEDSIGNATURES)
 
 Same as `finite_differences` but with inplace `F`
 """
-@views function finite_differences!(F, J, x::AbstractVector; δ = 1e-9, tmp = copy(x))
+@views function finite_differences!(F, J, x::AbstractVector; δ = convert(VI.scalartype(x), 1e-9), tmp = _copy(x))
     x1 = copy(x)
     @inbounds for i in eachindex(x)
         x1[i] += δ
