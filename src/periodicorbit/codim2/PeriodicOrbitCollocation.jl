@@ -68,32 +68,30 @@ function ns_point(br::AbstractResult{Tkind, Tprob}, index::Int) where {Tkind <: 
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # specific test-event function for fold continuation
+# References:
+# [1] MATCONT: Continuation toolbox for ODEs in Matlab, Govaerts, W and Kuznetsov, Yu A and Meijer, H G E and Al-Hdaibat, B and De Witte, V and Dhooge, A and Mestrom, W and Neirynck, N and Riet, A M and Sautois, B, 2019
+# [2] Numerical Bifurcation Analysis, MEIJER,DERCOLE,OLDEMAN
+@views function _test_R1_from_fold_collocation(𝐅, coll::Collocation, x::AbstractVector, par)
+    N, _, _ = size(coll)
+    ncoll = length(coll)
+    J = jacobian(𝐅.prob_vf, x, par)
+    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, par) : transpose(J)
+    bd_vec = _compute_bordered_vectors(𝐅, J, J★)
+    (;v, w) = bd_vec
+    v1 = v[1:ncoll]
+    v₁ₘ = _iooss_interp_gauss(coll, v1)
+    ϕ₁★ = w[1:ncoll - N]
+    return VI.inner(ϕ₁★, vec(v₁ₘ))
+end
+
 function test_continuous_event_from_fold(iter::ContIterable{FoldPeriodicOrbitCont, <: FoldMAProblem{<: FoldMinimallyAugmentedFormulation{<: PeriodicOrbitFunctionalColl}}}, state)
     probma = getprob(iter)
     𝐅 = get_formulation(probma)
-
-    # expression of the jacobian
     zu = getx(state)
-    x = getvec(zu, 𝐅) # fold point
+    x = getvec(zu, 𝐅)
     newpar = getparams(iter, state)
-    J = jacobian(𝐅.prob_vf, x, newpar)
-    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J)
-
-    bd_vec = _compute_bordered_vectors(𝐅, J, J★)
-
-    # compute new b
-    ζ = bd_vec.v
-    VI.scale!(ζ, 1 / 𝐅.norm(ζ))
-
-    # compute new a
-    ζ★ = bd_vec.w
-    VI.scale!(ζ★, 1 / 𝐅.norm(ζ★))
-
-    # test for cusp
     𝐅.CP = getp(state.τ)
-    # test for R1
-    coll = get_discretization(𝐅.prob_vf)
-    𝐅.BT = ∫(coll, ζ★, ζ)
+    𝐅.BT = _test_R1_from_fold_collocation(𝐅, get_discretization(𝐅.prob_vf), x, newpar)
     return 𝐅.BT, 𝐅.CP
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
