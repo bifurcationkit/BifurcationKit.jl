@@ -38,10 +38,10 @@ end
 
 for op in (:CuspPO, :R1, :R2, :R3, :R4, :GPD, :FoldNS, :FoldPD, :ChencinerPO)
     @eval begin
-        function $(Symbol(op, :_normal_form))(𝐏𝐛::AbstractMABifurcationProblem{Tprob}, 
-                                br,ind_bif;
-                                kwargs_nf...) where {Tprob}
-            𝐌𝐚 = 𝐏𝐛.prob
+        function $(Symbol(op, :_normal_form))(𝐏𝐛::AbstractMABifurcationProblem, 
+                                br, ind_bif;
+                                kwargs_nf...)
+            𝐌𝐚 = get_formulation(𝐏𝐛)
             powrap = get_wrap_po(𝐌𝐚)
             (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
             restore_problem!(powrap, saved, parbif)

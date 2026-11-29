@@ -263,8 +263,7 @@ function myrecord(x,p; iter, state, k...)
 end
 ```
 """
-function getparams(iter::AbstractContinuationIterable{ <: AbstractTwoParamCont}, 
-                    state::AbstractContinuationState)
+function getparams(iter::AbstractContinuationIterable{ <: AbstractTwoParamCont}, state::AbstractContinuationState)
     return _getparams(getx(state), getp(state), getprob(iter))
 end
 
@@ -295,8 +294,8 @@ When `detect_codim2_bifurcation > 0`, a `ContinuationPar` with `detect_bifurcati
     If `update_minaug_every_step = 0`, the detection may not be faithful: a warning is issued.
 """
 function modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; 
-                                    update_minaug_every_step = 1, 
-                                    kwargs...)
+                                      update_minaug_every_step = 1, 
+                                         kwargs...)
     if detect_codim2_bifurcation > 0
         if update_minaug_every_step == 0
             @warn "You asked for detection of codim 2 bifurcations but passed the option `update_minaug_every_step = 0`.\n The bifurcation detection algorithm may not work faithfully.\n Please use `update_minaug_every_step > 0`."

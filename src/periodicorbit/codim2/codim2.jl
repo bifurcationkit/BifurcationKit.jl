@@ -186,14 +186,9 @@ end
 for at in (:AbstractWrapperPeriodicOrbitProblem, :AbstractWrapperPODifferentialProblem)
     @eval begin
         function __user_record_solution_periodic_orbit(pbwrap::$at, ::NoUserPassedFunction, iter::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state)
-            prob_po = get_discretization(pbwrap)
-            𝐌𝐚 = get_formulation(getprob(iter))
-            u = getx(state)
-            p = getp(state)
-
-            po = getvec(u, 𝐌𝐚)
-            period = getperiod(prob_po, po, nothing)
-            return (;period)
+            po = getvec(getx(state), get_formulation(getprob(iter)))
+            period = getperiod(get_discretization(pbwrap), po, nothing)
+            return (; period)
         end
     end
 end
@@ -207,8 +202,7 @@ function __user_record_solution_periodic_orbit(pbwrap::AbstractWrapperPOFiniteDi
 end
 
 function __user_record_solution_periodic_orbit(pbwrap, ::UserPassedFunction, iter::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state)
-    probma = getprob(iter)
-    𝐌𝐚 = get_formulation(probma)
+    𝐌𝐚 = get_formulation(getprob(iter))
     u = getx(state)
     newpar = getparams(iter, state)
     po = getvec(u, 𝐌𝐚) # periodic orbit
@@ -243,9 +237,9 @@ function continuation(br::AbstractResult{Tkind, Tprob},
     nf = get_normal_form(getprob(br), br, ind_bif; 
                 nev = options_cont.nev,
                 normal_form_kwargs...)
-    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
-    @reset _contParams.newton_options.eigsolver = getsolver(get_newton_options(_contParams).eigsolver)
-    return _continuation(nf, br, _contParams, disc; kwargs...)
+    cont_params = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+    @reset cont_params.newton_options.eigsolver = getsolver(get_newton_options(cont_params).eigsolver)
+    return _continuation(nf, br, cont_params, disc; kwargs...)
 end
 
 function _continuation(gh::Bautin, 
@@ -393,8 +387,6 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
 
     jac = _generate_jacobian(discPO, discPO.jacobian, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
     pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, record_po)
-
-    options = get_newton_options(_contParams)
 
     # create fold point guess
     ωₙₛ = whichns == 1 ? pred.k1 : pred.k2

@@ -342,9 +342,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     # Jacobian for the PD problem
     record_pd = RecordForPD(record_from_solution, BifurcationKit.record_from_solution(prob))
     plot_pd = plot_solution
-    prob_pd, opt_pd_cont = _build_ma_problem(
-        PDMAProblem, 𝐏𝐝, jacobian_ma, pdpointguess, lens2,
-        plot_pd, record_pd, options_cont, PDLinearSolverMinAug())
+    prob_pd, opt_pd_cont = _build_ma_problem(PDMAProblem, 𝐏𝐝, jacobian_ma, pdpointguess, lens2, plot_pd, record_pd, options_cont, PDLinearSolverMinAug())
 
     # global variables to save call back
     𝐏𝐝.CP  = one(𝒯)

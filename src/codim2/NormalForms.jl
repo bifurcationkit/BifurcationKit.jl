@@ -445,7 +445,7 @@ A `NamedTuple` with fields:
 - `EigenVecAd(t)`: left (adjoint) eigenvector associated to the zero eigenvalue at `t`.
 - `x0(t)`: increment of the equilibrium along the critical eigendirection at `t`.
 """
-function predictor(bt::BogdanovTakens, ::Val{:FoldCurve}, ds::T; 
+function predictor(bt::BogdanovTakens, ::Val{:FoldCurve}, ::T; 
                     verbose = false, 
                     ampfactor = one(T)) where T
     # If we write the normal form [y2, β1 + β2 y2 + a y1^2 + b y1 y2]
@@ -501,7 +501,7 @@ A `NamedTuple` with fields:
 
 Al-Hdaibat, B., W. Govaerts, Yu. A. Kuznetsov, and H. G. E. Meijer. “Initialization of Homoclinic Solutions near Bogdanov--Takens Points: Lindstedt--Poincaré Compared with Regular Perturbation Method.” SIAM Journal on Applied Dynamical Systems 15, no. 2 (January 2016): 952–80. https://doi.org/10.1137/15M1017491.
 """
-function predictor(bt::BogdanovTakens, ::Val{:HomoclinicCurve}, ds::T; 
+function predictor(bt::BogdanovTakens, ::Val{:HomoclinicCurve}, ::T; 
                     verbose = false, 
                     ampfactor = one(T)) where T
     (;a, b) = bt.nf
@@ -1396,18 +1396,10 @@ function predictor(zh::ZeroHopf, ::Val{:HopfCurve}, ds::T;
     p2 = _get(zh.params, lens2)
     par0 = [p1, p2]
 
-    function HopfCurve(s)
-        return (pars = par0 , ω = abs(ω))
-    end
-
+    HopfCurve(s) = (pars = par0 , ω = abs(ω))
     # compute eigenvector corresponding to the Hopf branch
-    function EigenVec(s)
-        return zh.ζ.q1
-    end
-
-    function EigenVecAd(s)
-        return zh.ζ★.p1
-    end
+    EigenVec(s) = zh.ζ.q1
+    EigenVecAd(s) = zh.ζ★.p1
 
     return (;
             hopf = t -> HopfCurve(t).pars,
@@ -1453,18 +1445,10 @@ function predictor(zh::ZeroHopf, ::Val{:FoldCurve}, ds::T;
     p2 = _get(zh.params, lens2)
     par0 = [p1, p2]
 
-    function FoldCurve(s)
-        return (pars = par0 , λ0 = λ0)
-    end
-
+    FoldCurve(s) = (pars = par0 , λ0 = λ0)
     # compute eigenvector corresponding to the Hopf branch
-    function EigenVec(s)
-        return zh.ζ.q0
-    end
-
-    function EigenVecAd(s)
-        return zh.ζ★.p0
-    end
+    EigenVec(s) = zh.ζ.q0
+    EigenVecAd(s) = zh.ζ★.p0
 
     return (;
             fold = t -> FoldCurve(t).pars,
@@ -1521,9 +1505,7 @@ function predictor(zh::ZeroHopf, ::Val{:NS}, ϵ::𝒯;
     o2 = ω
     k = 1 - (2pi*o1/o2)^2/2 |> acos
 
-    function NS(θ)
-        @. x + 2ϵ * real(q1 * cis(θ)) + 2ϵ^2 * real(h020 * cis(2θ))
-    end
+    NS(θ) = @. x + 2ϵ * real(q1 * cis(θ)) + 2ϵ^2 * real(h020 * cis(2θ))
     # TODO: type unstable
     return (;orbit = t -> NS(t),
             hasNS = hasNS,
@@ -1818,18 +1800,10 @@ function predictor(hh::HopfHopf, ::Val{:HopfCurve}, ds::𝒯;
     ζ1  = i1 ? hh.ζ.q2 : hh.ζ.q1
     ζ★1 = i1 ? hh.ζ★.p2 : hh.ζ★.p1
 
-    function HopfCurve(s)
-        return (pars = par0 , ω = ω1)
-    end
-
+    HopfCurve(s) = (pars = par0 , ω = ω1)
     # compute eigenvector corresponding to the Hopf branch
-    function EigenVec(s)
-        return ζ1 #hh.ζ.q2
-    end
-
-    function EigenVecAd(s)
-        return ζ★1 #hh.ζ★.p2
-    end
+    EigenVec(s) = ζ1 #hh.ζ.q2
+    EigenVecAd(s) = ζ★1 #hh.ζ★.p2
 
     return (;hopf = t -> HopfCurve(t).pars,
             ω    = t -> HopfCurve(t).ω,
@@ -1899,13 +1873,8 @@ function predictor(hh::HopfHopf, ::Val{:NS}, ϵ::𝒯;
     k1 = mod(ω22 / ω11 * 2pi, 2pi)
     k2 = mod(ω11 / ω22 * 2pi, 2pi)
 
-    function NS1(θ)
-        @. x1 + 2ϵ * real(q1 * cis(θ)) + 2ϵ^2 * real(h₂₀₀₀ * cis(2θ))
-    end
-
-    function NS2(θ)
-        @. x2 + 2ϵ * real(q2 * cis(θ)) + 2ϵ^2 * real(h₀₀₂₀ * cis(2θ))
-    end
+    NS1(θ) = @. x1 + 2ϵ * real(q1 * cis(θ)) + 2ϵ^2 * real(h₂₀₀₀ * cis(2θ))
+    NS2(θ) = @. x2 + 2ϵ * real(q2 * cis(θ)) + 2ϵ^2 * real(h₀₀₂₀ * cis(2θ))
     
     return (;ns1 = t -> NS1(t),
             ns2 = t -> NS2(t),

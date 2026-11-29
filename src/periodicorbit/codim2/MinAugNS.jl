@@ -360,9 +360,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     # Jacobian for the NS problem
     record_ns = RecordForNS(record_from_solution, BifurcationKit.record_from_solution(prob))
     plot_ns = plot_solution
-    prob_ns, opt_ns_cont = _build_ma_problem(
-        NSMAProblem, 𝐍𝐒, jacobian_ma, nspointguess, lens2,
-        plot_ns, record_ns, options_cont, NSLinearSolverMinAug())
+    prob_ns, opt_ns_cont = _build_ma_problem(NSMAProblem, 𝐍𝐒, jacobian_ma, nspointguess, lens2, plot_ns, record_ns, options_cont, NSLinearSolverMinAug())
 
     # current lyapunov coefficient
     𝒯 = eltype(𝒯b)
