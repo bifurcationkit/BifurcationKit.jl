@@ -256,7 +256,7 @@ $(TYPEDFIELDS)
 end
 
 # this function is used to solve J * x = rhs
-function (l::GMRESIterativeSolvers{𝒯, 𝒯l, 𝒯r})(J, rhs; kwargs...) where {𝒯, 𝒯l, 𝒯r}
+function (l::GMRESIterativeSolvers{𝒯})(J, rhs; kwargs...) where {𝒯}
     # no need to use fancy axpy! here because IterativeSolvers "only" handles AbstractArray
     if l.ismutating == true
         Jmap = J isa AbstractArray ? J : LinearMaps.LinearMap{𝒯}(J, l.N, l.N; ismutating = true)

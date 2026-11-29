@@ -38,7 +38,7 @@ end
 isinplace(::AbstractShootingDiscretization) = false
 
 residual!(pb::PeriodicOrbit, out, x, pars) = po_residual!(get_discretization(pb), out, x, pars)
-residual(pb::PeriodicOrbit, x, pars) = po_residual!(get_discretization(pb), similar(x), x, pars)
+residual(pb::PeriodicOrbit, x, pars) = po_residual!(get_discretization(pb), VI.zerovector(x), x, pars)
 get_discretization(disc::AbstractBoundaryValueDiscretization) = disc
 
 """
@@ -297,8 +297,14 @@ end
 
 function _jacobian_po(wrap_po::AbstractWrapperPeriodicOrbitProblem, J::Tuple{FiniteDifferencesMF, Tj}, x, p) where {Tj}
     δ = J[2]
-    return dx -> (residual(wrap_po, x .+ δ .* dx, p) .- 
-                  residual(wrap_po, x .- δ .* dx, p)) ./ (2δ)
+    c = inv(2δ)
+    return dx -> begin
+        xp = VI.add(x, dx, δ, VI.One())    # x + δ*dx
+        xm = VI.add(x, dx, -δ, VI.One())   # x - δ*dx
+        yp = residual(wrap_po, xp, p)
+        ym = residual(wrap_po, xm, p)
+        return VI.add(yp, ym, -c, c)       # (yp - ym)/(2δ)
+    end
 end
 
 function _jacobian_po(wrap_po::AbstractWrapperPeriodicOrbitProblem, ::AutoDiffMF, x, p)

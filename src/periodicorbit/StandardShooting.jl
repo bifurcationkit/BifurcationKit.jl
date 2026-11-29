@@ -126,7 +126,7 @@ function updatesection!(sh::Shooting, x, pars)
     @debug "Update section shooting"
     x1 = get_time_slice(sh, x, 1)
     update!(sh.section, vector_field(sh.flow, x1, pars), x1)
-    sh.section.normal ./= norm(sh.section.normal)
+    VI.scale!(sh.section.normal, 1 / norm(sh.section.normal))
     return true
 end
 
@@ -148,23 +148,20 @@ end
 @inline _copyto_slice!(dest, src) = _copyto!(dest, src)
 
 # set the period part of the guess / result
-@inline _setperiod!(x::AbstractVector, T) = (x[end] = T; x)
-@inline _setperiod!(x::BorderedArray, T) = (x.p = T; x)
+@inline _set_po_sh_constraint!(x::AbstractVector, T) = (x[end] = T; x)
+@inline _set_po_sh_constraint!(x::BorderedArray, T) = (x.p = T; x)
 
 # Standard shooting functional, common to AbstractVector and BorderedArray
 function po_residual(sh::Shooting, x::Union{AbstractVector, BorderedArray}, pars)
     # period of the cycle
     T = getperiod(sh, x)
-
     # extract the orbit guess and the result
     xc = get_time_slices(sh, x)
     out = VI.zerovector(x)
     outc = get_time_slices(sh, out)
 
     po_residual_bare!(sh, outc, xc, pars, T)
-
-    # add constraint
-    _setperiod!(out, sh.section(_getindex(xc, 1), T))
+    _set_po_sh_constraint!(out, sh.section(_getindex(xc, 1), T))
     return out
 end
 
@@ -222,7 +219,7 @@ function po_jvp(sh::Shooting,
     end
 
     # add constraint
-    _setperiod!(out, sh.section(_getindex(xc, 1), T, _getindex(dxc, 1), dT))
+    _set_po_sh_constraint!(out, sh.section(_getindex(xc, 1), T, _getindex(dxc, 1), dT))
     return out
 end
 

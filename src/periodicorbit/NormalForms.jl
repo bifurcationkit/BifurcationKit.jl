@@ -594,21 +594,21 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh,
 
     # let us compute the kernel
     verbose && print("├─ computing nullspace of Periodic orbit problem...")
-    ζ₋₁ = geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev) .|> real
-    ζ₋₁ ./= scaleζ(ζ₋₁)
+    floquetsolver = geteigensolver(br)
+    ζ₋₁ = geteigenvector(floquetsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev) |> real
+    ζ₋₁ = VI.scale!!(ζ₋₁, 1 / scaleζ(ζ₋₁))
     verbose && println("Done!")
 
-    # compute the full eigenvector
-    floquetsolver = geteigensolver(br)
-    ζ_a = floquetsolver(Val(:ExtractEigenVector), pbwrap, x0, setparam(br, bifpt.param), real.(ζ₋₁))
-    ζs = reduce(vcat, ζ_a)
+    # compute the full eigenvector from ζ₋₁ (which is real)
+    ζ_a = floquetsolver(Val(:ExtractEigenVector), pbwrap, x0, setparam(br, bifpt.param), ζ₋₁)
+    ζs = x0 isa AbstractVector ? reduce(vcat, ζ_a) : ζ_a # Is po represented by a BorderedArray?
 
-    pd0 = PeriodDoubling(x0, nothing, bifpt.param, pars,lens, nothing, nothing, nothing, :none)
+    pd0 = PeriodDoubling(x0, nothing, bifpt.param, pars, lens, nothing, nothing, nothing, :none)
     if ~detailed_type
         sh = get_discretization(pbwrap)
         period = getperiod(sh, pd0.x0, pd0.params)
         ζ★ = nothing
-        return PeriodDoublingPO(pd0.x0, period, real.(ζs), ζ★, pd0, sh, true)
+        return PeriodDoublingPO(pd0.x0, period, ζs, ζ★, pd0, sh, true)
     end
 
     # newton parameter
@@ -1898,6 +1898,7 @@ function predictor(nf::PeriodDoublingPO{ <: Shooting },
                     δp,
                     ampfactor;
                     override = false)
+
     if ~isnothing(nf.nf.nf) && ~override
         pred = predictor(nf.nf, δp)
         ampfactor = pred.x1 * ampfactor
@@ -1906,16 +1907,27 @@ function predictor(nf::PeriodDoublingPO{ <: Shooting },
 
     pbnew = deepcopy(nf.prob)
     pnew = nf.nf.p + δp
-    ζs = nf.ζ .* ampfactor
-    orbitguess = copy(nf.po)[begin:end-1] .+ ζs
-    orbitguess = vcat(orbitguess, copy(nf.po)[begin:end-1] .- ζs, 2nf.po[end])
+    ζs = VI.scale(nf.ζ, ampfactor)
+
+    if nf.po isa AbstractVector
+        orbitguess = _copy(nf.po)[begin:end-1] .+ ζs
+        orbitguess = vcat(orbitguess, _copy(nf.po)[begin:end-1] .- ζs, 2nf.po[end])
+    else # it is a BorderedArray
+        orbitguess1 = VI.add(_copy(nf.po.u), ζs)
+        orbitguess2 = VI.add(_copy(nf.po.u), ζs, -1, 1)
+        orbitguess = BorderedArray(vcat(orbitguess1, orbitguess2), 2nf.po.p)
+    end
 
     @reset pbnew.M = 2nf.prob.M
     @reset pbnew.ds = _duplicate(pbnew.ds) ./ 2
     updatesection!(pbnew, orbitguess, setparam(pbnew, pnew))
 
-    po0 = copy(nf.po)[begin:end-1]
-    po = vcat(po0, po0, nf.po[end])
+    if nf.po isa AbstractVector
+        po0 = _copy(nf.po)[begin:end-1]
+        po = vcat(po0, po0, 2nf.po[end])
+    else # it is a BorderedArray
+        po = BorderedArray(vcat(_copy(nf.po.u),_copy(nf.po.u)), 2nf.po.p)
+    end
     return PeriodicOrbitPredictor(orbitguess, pnew, pbnew, ampfactor, po, (; δp))
 end
 

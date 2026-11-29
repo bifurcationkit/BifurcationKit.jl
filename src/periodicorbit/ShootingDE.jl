@@ -26,7 +26,7 @@ function Shooting(prob::ODEType, alg, ds, section; parallel = false, par = prob.
             M = _M, 
             flow = Flow(_pb, alg; kwargsDE...), 
             kwargsSh..., 
-            ds, 
+            ds = VI.scalartype(_flow_u0(prob)).(ds), 
             section, 
             parallel, 
             par)
@@ -66,7 +66,11 @@ function Shooting(prob1::ODEType, alg1,
     _pb2 = parallel ? EnsembleProblem(prob2) : prob2
     kwargsSh = [k for k in kwargs if first(k) ∈ fieldnames(Shooting)]
     kwargsDE = setdiff(kwargs, kwargsSh)
-    sh = Shooting(;M = _M, flow = Flow(_pb1, alg1, _pb2, alg2; kwargsDE...), kwargsSh..., ds, section, parallel, par = par)
+    sh = Shooting(; M = _M, 
+        flow = Flow(_pb1, alg1, _pb2, alg2; kwargsDE...), 
+        kwargsSh..., 
+        ds = VI.scalartype(_flow_u0(prob1)).(ds), 
+        section, parallel, par = par)
     # set jacobian for the flow too
     _sync_jacobian!(sh)
 end
@@ -112,8 +116,8 @@ function PoincareShooting(prob::ODEProblem,
                 kwargsSh...,
                 M = hyp.M,
                 section = hyp,
-                parallel = parallel,
-                par = par)
+                parallel,
+                par)
     # set jacobian for the flow too
     _sync_jacobian!(psh)
 end
@@ -135,8 +139,8 @@ function PoincareShooting(M::Int,
                 flow = (par = par, prob = prob, alg = alg, kwargs = kwargsDE),
                 kwargsSh...,
                 parallel = (M == 1 ? false : parallel),
-                section = section,
-                par = par)
+                section,
+                par)
 end
 
 function PoincareShooting(M::Int,
@@ -168,7 +172,7 @@ function PoincareShooting(prob::ODEProblem,
 
     psh = PoincareShooting(prob, alg,
                     SectionPS(normals, centers; radius = radius);
-                    δ = δ, interp_points = interp_points, parallel = parallel, par = par, kwargs...)
+                    δ = δ, interp_points, parallel, par, kwargs...)
     # set jacobian for the flow too
     _sync_jacobian!(psh)
 end
@@ -200,9 +204,9 @@ function PoincareShooting(prob1::ODEProblem, alg1,
         M = hyp.M,
         flow = Flow(_pb1, alg1, _pb2, alg2; callback = cb, kwargsDE...), kwargsSh...,
         section = hyp,
-        δ = δ,
-        parallel = parallel,
-        par = par)
+        δ,
+        parallel,
+        par)
     # set jacobian for the flow too
     _sync_jacobian!(psh)
 end
@@ -238,7 +242,7 @@ Generate a guess and a periodic orbit problem from a solution.
 - `alg` algorithm for solving the Cauchy problem
 - `prob_mono` problem for monodromy
 - `alg_mono` algorithm for solving the monodromy Cauchy problem
-- `k` kwargs arguments passed to the constructor of `Shooting`
+- `ksh` kwargs arguments passed to the constructor of `Shooting`
 
 ## Output
 - returns a `Shooting` and an initial guess.
@@ -280,7 +284,7 @@ function generate_ci_problem(shooting::Shooting,
         sh_kw..., 
         ksh...)
     else
-        probsh = Shooting(prob_de, alg, prob_mono, alg, centers; 
+        probsh = Shooting(prob_de, alg, prob_mono, alg_mono, centers; 
         sh_kw...,
         ksh...)
     end
@@ -290,10 +294,14 @@ function generate_ci_problem(shooting::Shooting,
         cish = reduce(vcat, centers)
         cish = vcat(cish, tspan[2]-tspan[1])
     else
-        cish = BorderedArray(RecursiveArrayTools.VectorOfArray(deepcopy(centers)), tspan[2]-tspan[1])
+        cish = BorderedArray(RecursiveArrayTools.VectorOfArray(deepcopy(centers)), tspan[2] - tspan[1])
     end
     
     return probsh, cish
 end
 
-generate_ci_problem(pb::Shooting, prob_bif::AbstractBifurcationProblem, prob_de, sol::AbstractTimeseriesSolution, period::Real; ksh...) = generate_ci_problem(pb, prob_bif, prob_de, sol, (zero(period), 1.5period); ksh...)
+function generate_ci_problem(pb::Shooting, prob_bif::AbstractBifurcationProblem, prob_de, sol::AbstractTimeseriesSolution, period::Real; ksh...)
+    T = typeof(float(period))
+    tspan = (zero(T), T(1.5) * T(period))
+    return generate_ci_problem(pb, prob_bif, prob_de, sol, tspan; ksh...)
+end

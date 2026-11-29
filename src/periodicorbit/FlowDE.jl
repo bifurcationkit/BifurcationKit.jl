@@ -11,7 +11,7 @@ import SciMLBase
     "Store the ODEProblem associated to the flow of the variational problem"
     odeprob_mono::TprobMono = nothing
 
-    "ODE time stepper passed to DifferentialEquations.solve"
+    "ODE time stepper passed to DifferentialEquations.solve for the variational problem"
     alg_mono::TalgMono = nothing
 
     "Keyword arguments passed to DifferentialEquations.solve"
@@ -58,16 +58,22 @@ $(TYPEDSIGNATURES)
 
 Creates a `::FlowDE <: AbstractFlow` variable based on a `prob::ODEProblem` and ODE solver `alg`. Also, the derivative of the flow is estimated with finite differences.
 """
-function Flow(odeprob::Union{ODEProblem, EnsembleProblem, DAEProblem}, alg; kwargsDE...)
-    return FlowDE(;odeprob, alg, kwargsDE, callback = get(kwargsDE, :callback, nothing), delta = 1e-8)
+@inline _flow_u0(prob::Union{ODEProblem, DAEProblem}) = prob.u0
+@inline _flow_u0(prob::EnsembleProblem) = _flow_u0(prob.prob)
+@inline _flow_delta(prob) = convert(VI.scalartype(_flow_u0(prob)), _getprecision(_flow_u0(prob)))
+
+function Flow(odeprob::Union{ODEProblem, EnsembleProblem, DAEProblem}, alg;
+              delta = _flow_delta(odeprob), kwargsDE...)
+    return FlowDE(;odeprob, alg, kwargsDE, callback = get(kwargsDE, :callback, nothing), delta)
 end
 
 function Flow(odeprob::Union{ODEProblem, EnsembleProblem}, 
               alg, 
               odeprob_mono::Union{ODEProblem, EnsembleProblem}, 
               alg_mono; 
+              delta = _flow_delta(odeprob),
               kwargsDE...)
-    return FlowDE(;odeprob, alg, odeprob_mono, alg_mono, kwargsDE, callback = get(kwargsDE, :callback, nothing), delta = 1e-8)
+    return FlowDE(;odeprob, alg, odeprob_mono, alg_mono, kwargsDE, callback = get(kwargsDE, :callback, nothing), delta)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 _apply_vector_field(prob::ODEProblem, o, x, p) = prob.f(o, x, p, prob.tspan[1])
@@ -124,21 +130,24 @@ function monodromy_matrix!(J, fl::FlowDE, x, pars, tm; k_de...)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Differential of the flow, aka JVP
-function _dflow_jvp_serial(x::AbstractVector, pars, dx, tm, pb_monodromy_jvp::ODEProblem, alg; k...)
+function _dflow_jvp_serial(x::AbstractVector, p, dx, tm, pb_monodromy_jvp::ODEProblem, alg; k...)
     n = length(x)
-    _prob = SciMLBase.remake(pb_monodromy_jvp; u0 = vcat(x, dx), tspan = (zero(tm), tm), p = pars)
+    _prob = SciMLBase.remake(pb_monodromy_jvp; 
+        u0 = RecursiveArrayTools.ArrayPartition(x, dx), 
+        tspan = (zero(tm), tm), 
+        p)
     # the use of concrete_solve makes it compatible with Zygote
     sol = SciMLBase.solve(_prob, alg; save_everystep = false, k...).u[end]
-    return (t = tm, u = sol[1:n], du = sol[n+1:end])
+    return (t = tm, u = sol.x[1], du = sol.x[2])
 end
 
-function _dflow_finitediff_serial(x, pars, dx, tm, ode_prob::ODEProblem, alg; δ = convert(VI.scalartype(x), 1e-9), kwargs...)
+function _dflow_finitediff_serial(x, pars, dx, tm, ode_prob::ODEProblem, alg; δ = _getprecision(x), kwargs...)
     sol1 = _flow(x .+ δ .* dx, pars, tm, ode_prob, alg; kwargs...).u
     sol2 = _flow(x           , pars, tm, ode_prob, alg; kwargs...).u
     return (t = tm, u = sol2, du = (sol1 .- sol2) ./ δ)
 end
 
-# function used to compute the derivative of the flow, so pb encodes the variational equation
+# function used to compute the derivative of the flow. `pb` encodes the variational equation
 # differential of the flow when a problem is passed for the Monodromy
 # default behavior (the FD case is handled by dispatch)
 function jvp(fl::FlowDE{T1}, x::AbstractArray, pars, dx, tm;  kw...) where {T1 <: ODEProblem}
@@ -155,16 +164,21 @@ function jvp(fl::FlowDE{T1}, x::AbstractArray, pars, dx, tm;  kw...) where {T1 <
     # Compat: accept both SciMLBase v1/v2 (prob, i, repeat) and v3 (prob, ctx) prob_func signatures.
     _prob_func = (prob, ctx_or_i, _rest...) -> begin
         ii = ctx_or_i isa Integer ? ctx_or_i : ctx_or_i.sim_id
-        SciMLBase.remake(prob, u0 = vcat(x[:, ii], dx[:, ii]), tspan = (zero(tm[ii]), tm[ii]), p = pars)
+        SciMLBase.remake(prob, 
+            u0 = _recast_u0(prob, vcat(x[:, ii], dx[:, ii])), 
+            tspan = (zero(tm[ii]), tm[ii]), 
+            p = pars)
     end
-    _epb = setproperties(fl.odeprob_mono, output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end][1:N], du = sol.u[end][N+1:end]), false), prob_func = _prob_func)
+    _epb = setproperties(fl.odeprob_mono, 
+        output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end][1:N], du = sol.u[end][N+1:end]), false), 
+        prob_func = _prob_func)
     sol = SciMLBase.solve(_epb, fl.alg_mono, EnsembleThreads(); trajectories = size(x, 2), save_everystep = false, kw...)
     return sol.u
 end
 
 # when no ODEProblem is passed for the monodromy, we use finite differences
 function jvp(fl::FlowDE{T1, Talg, Tjac, Nothing}, x::AbstractArray, pars, dx, tm;  δ = convert(VI.scalartype(x), getdelta(fl)), kw...) where {T1 <: ODEProblem,Talg, Tjac}
-    return _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob, fl.alg; δ = δ, fl.kwargsDE..., kw...)
+    return _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob, fl.alg; δ, fl.kwargsDE..., kw...)
 end
 
 function jvp(fl::FlowDE{T1, Talg, Tjac, Nothing}, x::AbstractArray, pars, dx, tm;  δ = convert(VI.scalartype(x), getdelta(fl)), kw...) where {T1 <: EnsembleProblem,Talg, Tjac}

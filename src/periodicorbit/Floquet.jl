@@ -86,28 +86,24 @@ end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Shooting
 # Matrix free monodromy operators
-function MonodromyQaD_matrix_free(sh::Shooting, x, p, du::AbstractVector)
+function MonodromyQaD_matrix_free(sh::Shooting, x, p, du::Union{AbstractVector, BorderedArray})
     # period of the cycle
     T = getperiod(sh, x)
-
     # extract parameters
     M = get_mesh_size(sh)
-    N = div(length(x) - 1, M)
-
     # extract the time slices
-    xv = @view x[begin:end-1]
-    xc = reshape(xv, N, M)
-    out = copy(du)
+    xc = get_time_slices(sh, x)
+    out = _copy(du)
 
     for ii in 1:M  # call the jacobian of the flow
-        @views out .= evolve(sh.flow, Val(:SerialdFlow), xc[:, ii], p, out, sh.ds[ii] * T).du
+        _copyto!(out, evolve(sh.flow, Val(:SerialdFlow), _getindex(xc, ii), p, out, sh.ds[ii] * T).du)
     end
     return out
 end
 
 # Compute the monodromy matrix at `x` explicitly, not suitable for large systems
 function MonodromyQaD(sh::Shooting)
-    @assert false
+    @assert false "Not implemented."
     sh = JacSH.pb
     x = JacSH.x
     p = JacSH.par
@@ -157,34 +153,32 @@ function MonodromyQaD(sh::Shooting, J::AbstractMatrix, x, p)
     return mono
 end
 
-# This function is used to reconstruct the spatio-temporal eigenvector of the shooting functional sh
-# at position x from the Floquet eigenvector ζ
+"""
+[Internal] This function is used to reconstruct the spatio-temporal eigenvector of the shooting functional sh at position x from the Floquet eigenvector ζ.
+"""
 @views function (fl::FloquetQaD)(::Val{:ExtractEigenVector}, 
                                 powrap::PeriodicOrbitFunctionalSh{ <: Shooting}, 
-                                x::AbstractVector, 
+                                x::Union{AbstractVector, BorderedArray}, 
                                 par, 
-                                ζ::AbstractVector)
-    # get the shooting problem
+                                ζ::Union{AbstractVector, BorderedArray})
     sh = get_discretization(powrap)
-
-    # period of the cycle
     T = getperiod(sh, x)
-
-    # extract parameters
     M = get_mesh_size(sh)
-    N = div(length(x) - 1, M)
+    xc = get_time_slices(sh, x)
+    # this whole machinery is to preserve the type of x.u (or how the periodic orbit is stored in x) 
+    out_a = if x isa AbstractVector
+        [VI.zerovector(_getindex(xc, 1)) for _ in 1:M]
+    else
+        VI.zerovector(xc)
+    end
 
-    # extract the time slices
-    xv = x[begin:end-1]
-    xc = reshape(xv, N, M)
-
-    out = evolve(sh.flow, Val(:SerialdFlow), xc[:, 1], par, ζ, sh.ds[1] * T).du
-    out_a = [copy(out)]
+    out = evolve(sh.flow, Val(:SerialdFlow), _getindex(xc, 1), par, ζ, sh.ds[1] * T).du
+    _copyto_slice!(_getindex(out_a, 1), _copy(out))
 
     for ii in 2:M
         # call the jacobian of the flow
-        out .= evolve(sh.flow, Val(:SerialdFlow), xc[:, ii], par, out, sh.ds[ii] * T).du
-        push!(out_a, copy(out))
+        _copyto!(out, evolve(sh.flow, Val(:SerialdFlow), _getindex(xc, ii), par, out, sh.ds[ii] * T).du)
+       _copyto_slice!(_getindex(out_a, ii), out)
     end
     return out_a
 end

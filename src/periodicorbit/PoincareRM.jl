@@ -52,9 +52,9 @@ Constructor for the Poincaré return map from a shooting-based periodic orbit pr
 function PoincareMap(wrap::PeriodicOrbitFunctionalSh, po, par, optn)
     sh = get_discretization(wrap)
     Π = PoincaréMap(wrap, _copy(po), deepcopy(sh.section), optn)
-    po_m = get_time_slices(sh, Π.po)
-    @views update!(Π.Σ, _vector_field_prm(sh, _copy(po_m[:, begin]), par), _copy(po_m[:, begin]))
-    Π.Σ.normal ./= norm(sh.section.normal)
+    po1 = get_time_slice(sh, po, 1)
+    @views update!(Π.Σ, _vector_field_prm(sh, _copy(po1), par), _copy(po1))
+    VI.scale!(Π.Σ.normal, 1 / norm(sh.section.normal))
     return Π
 end
 

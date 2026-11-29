@@ -397,7 +397,7 @@ function (lbs::MatrixFreeBLS{S})(J,   dR,
                                  R,   n::𝒯,
                                  ξu::𝒯ξ = 1, 
                                  ξp::𝒯ξ = 1;
-                                 dotp = LA.dot,
+                                 dotp = VI.inner,
                                  applyξu! = nothing
                                  ) where {𝒯 <: Number, 𝒯ξ, S}
     linearmap = MatrixFreeBLSmap(J, dR, VI.scale(dzu, ξu), dzp * ξp, dotp)
