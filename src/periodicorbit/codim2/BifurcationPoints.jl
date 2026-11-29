@@ -138,7 +138,6 @@ function Base.show(io::IO, bp::R3PO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "R3", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
@@ -146,13 +145,14 @@ function Base.show(io::IO, bp::R3PO)
     if ~isnothing(bp.nf) && bp.prm
         println(io, "├─ Normal form (Poincaré return map):")
         μ = exp(2im * π / 3)
-        coef = real(μ^2 * bp.nf.c / (bp.nf.b * conj(bp.nf.b)) - 1) / 3
-        C02 = imag(μ^2 * bp.nf.c / (bp.nf.b * conj(bp.nf.b)) - 1) / 3
+        z = (μ^2 * bp.nf.c / (bp.nf.b * conj(bp.nf.b)) - 1) / 3
+        coefr = real(z)
+        coefi = imag(z)
         println(io, "├       z ─▶ e^{2iπ/3}⋅z + b⋅z̄² + c⋅z⋅|z|²")
         println(io, "├─── b = ", bp.nf.b)
         println(io, "├─── c = ", bp.nf.c)
-        println(io, "├─── θ  = ", coef)
-        println(io, "├─── θ2 = ", C02)
+        println(io, "├─── θ  = ", coefr)
+        println(io, "├─── θ2 = ", coefi)
         println(io, "├─── detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂,  (θ₁, θ₂) = ", bp.nf.θ)
         println(io, "├─── radial r = r₁⋅δp₁ + r₂⋅δp₂,  (r₁, r₂) = ", bp.nf.r)
         printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
@@ -164,7 +164,6 @@ function Base.show(io::IO, bp::R4PO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "R4", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
@@ -185,7 +184,6 @@ function Base.show(io::IO, bp::GPDPO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "GDP", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
@@ -204,7 +202,6 @@ function Base.show(io::IO, bp::FoldPDPO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "Fold-PD", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
@@ -218,7 +215,6 @@ function Base.show(io::IO, bp::FoldPDPO)
         println(io, "├─── b0 = ", b0)
         println(io, "├─── c0 = ", c0)
         println(io, "├─── d0 = ", d0)
-        println(io, "├─── CNS = ", b0 * c0 / 3 - a0 * (a0 * b0 / 2 + 3 * b0 + d0))
         println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
         println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
     end
