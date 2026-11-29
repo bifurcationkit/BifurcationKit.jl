@@ -14,7 +14,7 @@ If the state space is of size `Nₓ x N𝕪`, then we can evaluate the map as `�
 # Internal fields
 $(TYPEDFIELDS)
 """
-struct PoincaréMap{Tp, Tpo, Ts <: AbstractSection, To}
+struct PoincaréMap{Tp, Tpo, Ts <: AbstractSection, To, Tj}
     "Periodic orbit problem."
     probpo::Tp
     "Periodic orbit."
@@ -23,6 +23,8 @@ struct PoincaréMap{Tp, Tpo, Ts <: AbstractSection, To}
     Σ::Ts
     "Newton options."
     options::To
+    "Jacobian"
+    jacobian::Tj
 end
 
 @inline get_mesh_size(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}) = get_mesh_size(get_discretization(Π.probpo)) - 1
@@ -36,8 +38,7 @@ end
     return reshape(x[begin:end-1], N, M)
 end
 
-get_time_slices(::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, ::BorderedArray) =
-    error("`get_time_slices` is not implemented for a `BorderedArray` argument for the Poincaré return map of a shooting problem. Use an `AbstractVector`.")
+get_time_slices(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x::BorderedArray) = get_time_slices(get_discretization(Π.probpo), x)
 
 function (Π::PoincaréMap)(xₛ, par)
     solΠ = _solve(Π, xₛ, par)
@@ -49,9 +50,10 @@ $(TYPEDSIGNATURES)
 
 Constructor for the Poincaré return map from a shooting-based periodic orbit problem. The Poincaré section `Σ` is initialized by deep-copying the section from the discretization, then updated so that its center is the first point of the orbit `po` and its normal is the vector field at that point (subsequently normalized). Returns a `PoincaréMap`.
 """
-function PoincareMap(wrap::PeriodicOrbitFunctionalSh, po, par, optn)
+function PoincareMap(wrap::PeriodicOrbitFunctionalSh, po, par, newton_options; jacobian = AutoDiffDense())
     sh = get_discretization(wrap)
-    Π = PoincaréMap(wrap, _copy(po), deepcopy(sh.section), optn)
+    jacobian = isnothing(jacobian) ? AutoDiffDense() : jacobian
+    Π = PoincaréMap(wrap, _copy(po), deepcopy(sh.section), newton_options, jacobian)
     po1 = get_time_slice(sh, po, 1)
     @views update!(Π.Σ, _vector_field_prm(sh, _copy(po1), par), _copy(po1))
     VI.scale!(Π.Σ.normal, 1 / norm(sh.section.normal))
@@ -63,22 +65,35 @@ $(TYPEDSIGNATURES)
 
 Constructor for the Poincaré return map. Return a `PoincaréMap`.
 """
-function PoincareMap(wrap::PeriodicOrbitFunctionalColl, po, par, optn)
+function PoincareMap(wrap::PeriodicOrbitFunctionalColl, po, par, newton_options; jacobian = AutoDiffDense())
     coll = get_discretization(wrap)
     N, _, _ = size(coll)
     Σ = SectionSS(rand(N), rand(N))
     update!(Σ, residual(coll.prob_vf, po[1:N], par), po[1:N]) # do not put @views to prevent shadowing
     Σ.normal ./= norm(Σ.normal)
-    return PoincaréMap(wrap, _copy(po), Σ, optn)
+    jacobian = isnothing(jacobian) ? AutoDiffDense() : jacobian
+    return PoincaréMap(wrap, _copy(po), Σ, newton_options, jacobian)
 end
 
 """
 $(TYPEDSIGNATURES)
 
 Evaluate the Poincaré return map functional for a shooting-based periodic orbit discretization.
-Returns the residual vector: the differences between consecutive time slices after flow integration, and the section condition at the final point.
+
+Given a point `x₁` on the Poincaré section `Σ` and a guess `x` for the return segment, this returns the residual used by Newton's method to solve the return map. With `T⁰` the period of the reference orbit `Π.po` and `M` the number of intermediate time slices, the unknowns are the slices `x₂, …, x_M` together with the return-time fraction `tₘ`. The residual is composed of
+
+- the shooting equations ``φ(x₁, ds₁ T⁰) - x₂`` and ``φ(x_i, ds_i T⁰) - x_{i+1}`` between consecutive time slices, where ``φ`` is the flow,
+- the section condition ``Σ(φ(x_M, tₘ T⁰), T⁰)`` at the final point.
+
+The unknown `x` can be passed in two equivalent forms:
+
+- `x::AbstractVector`: a flat vector `[x₂, …, x_M, tₘ]`; the result is a vector of the same size whose last component holds the section condition.
+- `x::BorderedArray`: `x.u` holds the intermediate slices `x₂, …, x_M` and `x.p` holds `tₘ`; the result is a `BorderedArray` with the slice residuals in `u` and the section condition in `p`.
+
+When `M == 0` (simple shooting), the functional reduces to the scalar section equation ``Σ(φ(x₁, tₘ T⁰), T⁰) = 0``. In parallel mode, the intermediate slices must be stored in an `AbstractMatrix`.
 """
-function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, par, x₁)
+function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh },
+                             x::Union{AbstractVector, BorderedArray}, par, x₁)
     sh = get_discretization(Π.probpo)
 
     M = get_mesh_size(Π)
@@ -128,24 +143,25 @@ $(TYPEDSIGNATURES)
 Solve the Poincaré return map for a shooting-based periodic orbit. Given a point `xₛ` on the section Σ, find the return point after flow integration by solving `poincaré_functional` with Newton's method.
 """
 function _solve(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, xₛ, par)
-    if !((Π.po isa AbstractVector))
-        error("The case of a general AbstractArray for the state space is not handled yet.")
-    end
     # xₛ is close to / belongs to the hyperplane Σ
     # for x near po, this computes the poincare return map
-    # get the size of the state space
     sh = get_discretization(Π.probpo)
     M = get_mesh_size(sh)
-    N = div(length(Π.po) - 1, M)
-    # we construct the initial guess
-    x₀ = Π.po[N+1:end] # careful! Don't use views otherwise Π.po is overwritten
-    x₀[end] = sh.ds[end]
-    mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
-    # TODO needs a jacobian
-    probΠ = BifurcationProblem(mapΠ,
-                                x₀,
-                                par)
 
+    if Π.po isa AbstractVector
+        N = div(length(Π.po) - 1, M)
+        # we construct the initial guess
+        x₀ = Π.po[N+1:end] # careful! Don't use views otherwise Π.po is overwritten
+        x₀[end] = sh.ds[end]
+    elseif Π.po isa BorderedArray
+        po_m = get_time_slices(sh, Π.po)
+        x₀ = BorderedArray([_copy(_getindex(po_m, ii)) for ii in 2:M], sh.ds[end])
+    else
+        error("The case of a general AbstractArray for the state space is not handled yet.")
+    end
+
+    mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
+    probΠ = BifurcationProblem(mapΠ, x₀, par)
     solΠ = solve(probΠ, Newton(), Π.options)
     ~solΠ.converged && @error "Newton failed!! We did not succeed in computing the Poincaré return map."
     return solΠ.u

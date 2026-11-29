@@ -14,7 +14,7 @@ function __get_curve_type_for_show(br::ContResult{ <: PeriodicOrbitCont })
     if getprob(br) isa PeriodicOrbitFunctionalColl
         return "PeriodicOrbitCont [Collocation]"
     elseif getprob(br) isa PeriodicOrbitFunctionalSh
-        return "PeriodicOrbitCont [Collocation]"
+        return "PeriodicOrbitCont [Shooting]"
     elseif getprob(br) isa PeriodicOrbitFunctionalTrap
         return "PeriodicOrbitCont [Trapeze]"
     end

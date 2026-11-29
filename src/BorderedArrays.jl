@@ -71,8 +71,8 @@ end
 
 # getters, useful for dispatch
 getvec(x::AbstractVector) = @view x[begin:end-1]
-getp(x::AbstractVector) = x[end]
 getvec(x::BorderedArray) = x.u
+getp(x::AbstractVector) = x[end]
 getp(x::BorderedArray{vectype, T}) where {vectype, T <: Number} = x.p
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # computes x-y into x and returns x
