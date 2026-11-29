@@ -245,56 +245,36 @@ end
     end
 
     jac = jacobian(pbwrap, bp0.x0, pars)
-    J = copy(jac)
-    nj = size(J, 1)
-    J[end, begin:end-1] .= Fu₀
-    J[:, end] .= _rand(nj)
-    J[end, end] = 0
-    rhs = zeros(𝒯, nj); rhs[end] = 1
-
-    for _ in 1:2
-        q = J  \ rhs
-        p = J' \ rhs
-        # doing this again makes p[end] ≈ 0
-        J[end, begin:end-1] .= q[begin:end-1]
-        J[begin:end-1, end] .= p[begin:end-1]
+    # The phase-fixed Jacobian (including the period) has only one critical
+    # direction. In contrast, singly bordering J0 leaves a singular system
+    # at a semisimple double unit Floquet multiplier.
+    if false#jac isa StridedMatrix
+        q = LA.svd(jac).Vt[end, :]
+    else
+        # Refine the simple null direction without densifying a sparse jacobian.
+        z = zeros(𝒯, size(jac, 1))
+        q, w = randn(𝒯, length(z)), randn(𝒯, length(z))
+        for _ in 1:3
+            res = __compute_bordered_vectors_fold(MatrixBLS(), MatrixBLS(), jac, jac',
+                                                   LA.normalize(w), LA.normalize(q), z, 𝒯)
+            q, w = res.v, res.w
+        end
     end
-    
-    # the matrix L₀ = 0
-    Jbd = similar(J, nj+1, nj+1) # carefull for sparse matrices
-    Jbd[1:nj, 1:nj] .= J
-    Jbd[1:nj-1, end] .= Fu₀
-    Jbd[end, 1:nj-1] .= _rand(nj-1)
-    Jbd[end-1:end, end-1:end] .= 0
-    rhs = zeros(𝒯, nj+1, 2); rhs[end-1:end, end-1:end] .= LA.I(2)
-    sols   = Jbd  \ rhs
-    sols_t = Jbd' \ rhs
-
-    q₀ = sols[1:nj-1, 1]
-    q₁ = sols[1:nj-1, 2]
-    p₀ = sols_t[1:nj-1, 1]
-    p₁ = sols_t[1:nj-1, 2]
-
-    Jbd[1:nj-1, end] .= q₀
-    Jbd[end, 1:nj-1] .= p₀
-
-    sols   = Jbd  \ rhs
-    q₀ = sols[1:nj-1, 1]
-    q₁ = sols[1:nj-1, 2]
-
-    sols_t = Jbd' \ rhs
-    p₀ = sols_t[1:nj-1, 1]
-    p₁ = sols_t[1:nj-1, 2]
-
-    J0 = J[begin:end-1, begin:end-1]
-
-    _ps = (LA.dot(q₀, Fu₀), LA.dot(q₁, Fu₀))
-    ind = argmin(abs, _ps)
-    # v₁ = q₁#ind==1 ? q₀ : q₁
-    v₀ = q₀ ./ norminf(q₀)
-    v₁ = q₁ ./ norminf(q₁)
-    @debug "PO-Collocation-kernel" ind _ps J0*v₁|>norminf J0*v₀|>norminf
-    @debug "--> Jordan block" [LA.dot(y, J0*x) for x in (v₀, v₁), y in (v₀, v₁)]
+    v₀ = Fu₀ ./ norm(Fu₀)
+    v₁ = q[begin:end-1] ./ sqrt(∫(coll, q, q, 1))
+    J0 = jac[begin:end-1, begin:end-1]
+    # Dual solvability functionals: the border columns live in residual
+    # coordinates, the gauge rows in state coordinates. The period column
+    # already contains -dt*F at the Gauss points and zero boundary rows.
+    nj = size(jac, 1)
+    Jbd = similar(jac, nj+1, nj+1)
+    Jbd[1:nj, 1:nj] .= jac
+    Jbd[1:nj-1, end] .= _iooss_rows(coll, _iooss_interp_gauss(coll, v₁))
+    Jbd[end, 1:nj-1] .= v₁
+    Jbd[nj:end, nj:end] .= 0
+    rhs = zeros(𝒯, nj+1, 2); rhs[nj:end, :] .= LA.I(2)
+    adjoint_sol = Jbd' \ rhs
+    p₀, p₁ = adjoint_sol[1:nj-1, 1], adjoint_sol[1:nj-1, 2]
     return (;v₁, v₀, coll, period, p₀, p₁, u₀ₛ, Fu₀ₛ, Fu₀, J0)
 end
 
@@ -649,7 +629,7 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shoot
     period = getperiod(sh, pd0.x0, pars)
     # compute the Poincaré return map, the section is on the first time slice
     Π = PoincareMap(pbwrap, pd0.x0, pars, optn)
-    xₛ = _copy(get_time_slices(sh, Π.po)[:, begin])
+    xₛ = _copy(get_time_slice(sh, Π.po, 1))
 
     # If M is the monodromy matrix and E := x - <x, e>⋅e with e the eigen
     # vector of M for the eigenvalue 1, then, we find that
@@ -1526,7 +1506,7 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
     period = getperiod(sh, ns0.x0, pars)
     # compute the Poincaré return map, the section is on the first time slice
     Π = PoincareMap(pbwrap, ns0.x0, pars, optn)
-    xₛ = get_time_slices(sh, Π.po)[:, 1]
+    xₛ = _copy(get_time_slice(sh, Π.po, 1))
 
     _nrm = norminf(Π(xₛ, pars).u - xₛ)
     _nrm > optn.tol && @warn "[NS normal form PRM], residual = $_nrm"

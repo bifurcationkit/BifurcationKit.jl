@@ -472,7 +472,7 @@ function R11(Π::PoincaréMap, x, pars, h₁, lens = getlens(get_discretization(
 
     # d1F at the base point
     y₀ = _evolve_flow_prm(Π, Val(:SerialdFlow), x, pars, h₁, tΣ).du
-    ∂th₀ = -LA.dot(normal, y₀) / LA.dot(normal, Fx₀)
+    ∂th₀ = -VI.inner(normal, y₀) / VI.inner(normal, Fx₀)
 
     # ∂y/∂p = ∂²ϕ/∂x∂p·h₁ + dvf(Πx, y₀) * ∂t/∂p
     ∂²ϕ_∂x∂p_h₁ = _R11_evolve_flow_prm(Π, x, pars, h₁, tΣ, lens, p₀)
@@ -486,8 +486,8 @@ function R11(Π::PoincaréMap, x, pars, h₁, lens = getlens(get_discretization(
     ∂Fx_∂p = dvf(Πx, ∂Π_∂p) .+ ∂VF_∂p
 
     # ∂(∂th)/∂p = -(n·∂y/∂p * n·Fx₀ - n·y₀ * n·∂Fx_∂p) / (n·Fx₀)²
-    n_Fx₀ = LA.dot(normal, Fx₀)
-    ∂∂th_∂p = -(LA.dot(normal, ∂y_∂p) * n_Fx₀ - LA.dot(normal, y₀) * LA.dot(normal, ∂Fx_∂p)) / n_Fx₀^2
+    n_Fx₀ = VI.inner(normal, Fx₀)
+    ∂∂th_∂p = -(VI.inner(normal, ∂y_∂p) * n_Fx₀ - VI.inner(normal, y₀) * VI.inner(normal, ∂Fx_∂p)) / n_Fx₀^2
 
     return (u = (@. ∂y_∂p + ∂∂th_∂p * Fx₀ + ∂th₀ * ∂Fx_∂p), t = nothing)
 end

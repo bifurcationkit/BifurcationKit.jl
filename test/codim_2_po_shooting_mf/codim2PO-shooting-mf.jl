@@ -24,14 +24,15 @@ opts_br = ContinuationPar(p_min = 0., p_max = 20.0, ds = 0.002, dsmax = 0.01, n_
 @reset opts_br.newton_options.verbose = true
 ################################################################################
 import OrdinaryDiffEq as ODE
-using OrdinaryDiffEqRosenbrock: Rodas5
+# using OrdinaryDiffEqRosenbrock: Rodas5
+using OrdinaryDiffEqVerner: Vern9
 
 let
 prob_de = ODE.ODEProblem(Pop!, z0, (0, 600.), par_pop)
-alg = Rodas5()
-sol = ODE.solve(prob_de, alg)
+alg_ode = Vern9()
+sol = ODE.solve(prob_de, alg_ode)
 prob_de = ODE.ODEProblem(Pop!, sol.u[end], (0, 5), par_pop, reltol = 1e-10, abstol = 1e-12)
-sol = ODE.solve(prob_de, Rodas5())
+sol = ODE.solve(prob_de, alg_ode)
 ################################################################################
 argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
         xtt = BK.get_periodic_orbit(iter, state)
@@ -41,14 +42,14 @@ argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
     end,)
 ################################################################################
 probsh, cish = generate_ci_problem( Shooting(M=3), deepcopy(prob), deepcopy(prob_de), deepcopy(sol), 2.; 
-    alg = Rodas5(),
+    alg = alg_ode,
     jacobian = BK.AutoDiffMF(),
     # jacobian = BK.FiniteDifferencesMF(),
     )
 
 function flow(x0, prob0, tm, p = prob0.p)
     prob = remake(prob0, u0 = x0, tspan = (0, tm), p = p)
-    sol = ODE.solve(prob, Rodas5())
+    sol = ODE.solve(prob,alg_ode)
     return sol[end]
 end
 
@@ -96,10 +97,10 @@ opts_posh_fold = ContinuationPar(br_fold_sh.contparams, detect_bifurcation = 0, 
 # @reset opts_posh_fold.newton_options.linsolver.solver.N = opts_posh_fold.newton_options.linsolver.solver.N+1
 @reset opts_posh_fold.newton_options.verbose = false
 @reset opts_posh_fold.newton_options.linsolver.verbose=0
-# fold_po_sh1 = continuation(br_fold_sh, 2, (@optic _.ϵ), opts_posh_fold;
+# fold_po_sh1 = continuation(br_fold_sh, 1, (@optic _.ϵ), opts_posh_fold;
 #     # verbosity = 3, #plot = true,
 #     detect_codim2_bifurcation = 0,
-#     jacobian_ma = :finiteDifferencesMF,
+#     jacobian_ma = BK.MinAug(),
 #     bdlinsolver = MatrixFreeBLS(lspo),
 #     start_with_eigen = true,
 #     callback_newton = BK.cbMaxNorm(1),
@@ -132,8 +133,8 @@ pd_po_sh = continuation(brpo_pd_sh, 1, (@optic _.b0), opts_posh_pd;
 #####
 # find the PD NS case
 par_pop2 = @set par_pop.b0 = 0.45
-sol2 = ODE.solve(ODE.remake(prob_de, p = par_pop2, u0 = [0.1,0.1,1,0], tspan=(0,1000)), Rodas5())
-sol2 = ODE.solve(ODE.remake(sol2.prob, tspan = (0,10), u0 = sol2.u[end]), Rodas5())
+sol2 = ODE.solve(ODE.remake(prob_de, p = par_pop2, u0 = [0.1,0.1,1,0], tspan=(0,1000)),alg_ode)
+sol2 = ODE.solve(ODE.remake(sol2.prob, tspan = (0,10), u0 = sol2.u[end]),alg_ode)
 # plot(sol2, xlims= (8,10))
 
 probshns, ci = generate_ci_problem( Shooting(M=3), re_make(prob, params = sol2.prob.p), ODE.remake(prob_de, p = par_pop2), sol2, 1.; alg = Rodas5(),

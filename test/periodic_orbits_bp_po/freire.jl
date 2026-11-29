@@ -157,9 +157,12 @@ begin
         # converge with Ntst
         @test abs(bppo.nf.nf.c01) ≈ 0 atol = 1e-5
         @test bppo.nf.nf.c11 ≈ 23.9628 rtol = 3e-2
-        @test bppo.nf.nf.c3  ≈ 40.54   rtol = 3e-2
+        @test bppo.nf.nf.c3  ≈ 35.93   rtol = 3e-2
         @test bppo.nf.nf.a01 ≈ 6.0637  rtol = 3e-2
-        @test bppo.nf.nf.a20 ≈ 5.157   rtol = 3e-2
+        @test bppo.nf.nf.a20 ≈ 4.570   rtol = 3e-2
+        again = get_normal_form(br_po, 2; detailed = Val(true), prm = Val(false))
+        @test again isa BK.PitchforkPO
+        @test abs(again.nf.nf.c01) ≈ abs(bppo.nf.nf.c01) atol = 1e-10
         pred = BK.predictor(bppo, 0.01, 0.1)
 
         # detailed = Val(false) skips all the normal form coefficients
@@ -222,6 +225,27 @@ begin
     end
 end
 ##################################################################################
+@testset "Iooss projection at a fold of cycles" begin
+    # r' = r*(μ+r²-r⁴), θ' = 1+r²: cycles coalesce at r=1/√2.
+    par = (μ = -0.25,); lens = (@optic _.μ)
+    function vf(u, p)
+        x, y = u; s = x^2 + y^2; a = p.μ + s - s^2
+        [a*x - (1+s)*y, (1+s)*x + a*y]
+    end
+    prob_fold = BifurcationProblem(vf, zeros(2), par, lens)
+    Ntst, m = 20, 4
+    n = 2 * (Ntst*m + 1)
+    coll = Collocation(Ntst, m; N = 2, prob_vf = prob_fold, ϕ = zeros(n), xπ = zeros(n), jacobian = BK.DenseAnalytical())
+    x = BK.generate_solution(coll, t -> [cos(1.5t), sin(1.5t)] / sqrt(2), 2π / 1.5)
+    BK.updatesection!(coll, x, par)
+    jac = BK._generate_jacobian(coll, coll.jacobian, x, par)
+    pb = BK.PeriodicOrbitFunctionalColl(coll, jac, x, nothing, nothing)
+    bp0 = BK.BranchPoint(x, nothing, par.μ, par, lens, nothing, nothing, nothing, :none)
+    fold = BK.branch_normal_form_iooss(pb, bp0)
+    @test fold isa BK.FoldPO
+    @test abs(fold.nf.nf.c01) ≈ 1/sqrt(2) rtol = 1e-5
+end
+
 begin
     br_po = continuation(br, 1, 
                 ContinuationPar(br.contparams, ds = -0.001, dsmax = 0.01, tol_stability = 1e-4, p_min = -0.7), 
