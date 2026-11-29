@@ -1,3 +1,23 @@
+function __shift_state(x::BorderedArray, dx, α)
+    y = _copy(x)
+    VI.add!(y.u, dx, α)
+    return y
+end
+
+__shift_state(x::AbstractVector, dx, α) = x .+ α .* vcat(dx, zero(VI.scalartype(dx)))
+
+function __shift_period(x::BorderedArray, α)
+    y = _copy(x)
+    y.p += α
+    return y
+end
+
+function __shift_period(x::AbstractVector, α)
+    y = copy(x)
+    y[end] += α
+    return y
+end
+
 function compute_eigenvalues(eig::FoldEig,
                             iter::ContIterable{FoldPeriodicOrbitCont},
                             state,

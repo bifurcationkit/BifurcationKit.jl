@@ -96,10 +96,10 @@ function _get_bordered_terms(𝐍𝐒::NeimarkSackerMinimallyAugmentedFormulatio
     ################### computation of σx σp ####################
     # TODO!! This is only finite differences
     dₚF = minus(residual(POWrap, x, set(par, lens, p + ϵ1)),
-                residual(POWrap, x, set(par, lens, p - ϵ1))); LA.rmul!(dₚF, 𝒯(1 / (2ϵ1)))
-    dJvdp = minus(apply(jacobian_neimark_sacker(POWrap, x, set(par, lens, p + ϵ3), ω), v),
-                  apply(jacobian_neimark_sacker(POWrap, x, set(par, lens, p - ϵ3), ω), v));
-    LA.rmul!(dJvdp, 𝒯(1/(2ϵ3)))
+                residual(POWrap, x, set(par, lens, p - ϵ1))); VI.scale!(dₚF, 𝒯(1 / (2ϵ1)))
+    dJvdp = VI.scale(apply(jacobian_neimark_sacker(POWrap, x, set(par, lens, p + ϵ3), ω), v) .-
+                     apply(jacobian_neimark_sacker(POWrap, x, set(par, lens, p - ϵ3), ω), v),
+                     𝒯(1/(2ϵ3)))
     σₚ = -LA.dot(w, dJvdp)
     # case of ∂σ_ω
     σω = -(LA.dot(w, apply(jacobian_neimark_sacker(POWrap, x, par, ω + ϵ2), v)) - 
@@ -173,30 +173,38 @@ function NSMALinearSolver(x, p::𝒯, ω::𝒯, 𝐍𝐒::NeimarkSackerMinimally
 
     # inversion of Jns 
     if has_hessian(𝐍𝐒) == false || 𝐍𝐒.usehessian == false
-        cw = conj(w)
-        vr = real(v); vi = imag(v)
-        # u1r = jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vr,0), par0, ω).jacpb' * cw
-        # u1i = jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vi,0), par0, ω).jacpb' * cw
-        u1r = apply_jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vr, 0), par0, ω, cw, true)
-        u1i = apply_jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vi, 0), par0, ω, cw, true)
+        cw = conj.(w)
+        vr = real.(v); vi = imag.(v)
+        # u1r = apply_jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vr, 0), par0, ω, cw, true)
+        # u1i = apply_jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(vi, 0), par0, ω, cw, true)
+        x1r = __shift_state(x, vr, ϵ2)
+        x1i = __shift_state(x, vi, ϵ2)
+        u1r = apply_jacobian_neimark_sacker(POWrap, x1r, par0, ω, cw, true)
+        u1i = apply_jacobian_neimark_sacker(POWrap, x1i, par0, ω, cw, true)
         u2 = apply(JNS★, cw)
-        σxv2r = @. -(u1r - u2) / ϵ2 # careful, this is a complex vector
-        σxv2i = @. -(u1i - u2) / ϵ2
-        σx = @. σxv2r + Complex{𝒯}(0, 1) * σxv2i
 
-        dJvdt = minus(apply(jacobian_neimark_sacker(POWrap, x .+ ϵ2 .* vcat(0 * vr, 1), par0, ω), v),
-                      apply(jacobian_neimark_sacker(POWrap, x .- ϵ2 .* vcat(0 * vr, 1), par0, ω), v));
-        LA.rmul!(dJvdt, 𝒯(1/(2ϵ3)))
-        σt = -LA.dot(w, dJvdt) 
+        # σxv2r = @. -(u1r - u2) / ϵ2 # careful, this is a complex vector
+        # σxv2i = @. -(u1i - u2) / ϵ2
+        σxv2r = VI.add(u1r, u2, 𝒯(1 / ϵ2), 𝒯(-1 / ϵ2))
+        σxv2i = VI.add(u1i, u2, 𝒯(1 / ϵ2), 𝒯(-1 / ϵ2))
+        σx = VI.add(σxv2r, σxv2i, Complex{𝒯}(0, 1))
+
+        xtp = __shift_period(x, ϵ2)
+        xtm = __shift_period(x, -ϵ2)
+        dJp = apply(jacobian_neimark_sacker(POWrap, xtp, par0, ω), v)
+        dJm = apply(jacobian_neimark_sacker(POWrap, xtm, par0, ω), v)
+        dJvdt = VI.scale(dJp .- dJm, 𝒯(1/(2ϵ3)))
+        σt = -LA.dot(w, dJvdt)
 
         _Jpo = jacobian(POWrap, x, par0)
 
         x1, x2, cv, (it1, it2) = 𝐍𝐒.linsolver(_Jpo, duu, dₚF)
         ~cv && @debug "[codim2 NS] Linear solver for N did not converge."
 
-        σxx1 = LA.dot(vcat(σx, σt), x1)
-        σxx2 = LA.dot(vcat(σx, σt), x2)
-
+        σ_bls = x isa BorderedArray ? BorderedArray(σx, σt) : vcat(σx, σt)
+        σxx1 = VI.inner(σ_bls, x1)
+        σxx2 = VI.inner(σ_bls, x2)
+ 
     else
         error("WIP. Please select another jacobian method like `AutoDiff()` or `FiniteDifferences()`. You can also pass the option `usehessian = false`.")
     end
@@ -210,6 +218,11 @@ function NSMALinearSolver(x, p::𝒯, ω::𝒯, 𝐍𝐒::NeimarkSackerMinimally
     rhs[1] = dup - real(σxx1); rhs[2] =  duω + imag(σxx1)
     dp, dω = LS \ rhs
 
+    if x isa BorderedArray
+        dX = _copy(x1)
+        VI.add!(dX, x2, -dp)
+        return dX, dp, dω, true, it1 + it2 + sum(itv) + sum(itw)
+    end
     return x1 .- dp .* x2, dp, dω, true, it1 + it2 + sum(itv) + sum(itw)
 end
 
@@ -402,10 +415,10 @@ $(SIGNATURES)
 Compute the initial (right / left) eigenvectors `(ζ, ζad)` of the Neimark-Sacker
 bifurcation point using the minimally augmented formulation.
 """
-function _init_ns_vectors_minaug(prob, xₙₛ, parₙₛ, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
+function _init_ns_vectors_minaug(prob::AbstractPeriodicOrbitProblem, xₙₛ, parₙₛ, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
     u0 = saved_solution(xₙₛ)
-    # a and b are perturbations of the orbit only, without the period
-    u_orb = u0[begin:end-1]
+    # a and b are perturbations of the periodic orbit only, without the period
+    u_orb = u0 isa BorderedArray ? u0.u : u0[begin:end-1]
     ζ = VI.scale(_copy(u_orb), one(Complex{VI.scalartype(u_orb)}))
     a = isnothing(a) ? _randn(ζ) : a; VI.scale!(a, 1 / normC(a))
     b = isnothing(b) ? _randn(ζ) : b; VI.scale!(b, 1 / normC(b))

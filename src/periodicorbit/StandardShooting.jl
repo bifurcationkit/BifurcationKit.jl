@@ -275,7 +275,7 @@ $(TYPEDSIGNATURES)
 
 Compute the full periodic orbit associated to `x`. Mainly for plotting purposes.
 """
-function get_periodic_orbit(sh::Shooting, x::AbstractVector, pars; kode...)
+function get_periodic_orbit(sh::Shooting, x::Union{AbstractVector, BorderedArray}, pars; kode...)
     interp = get_po_solution(sh, x, pars; kode...)
     sol_ode = getx(interp).sol
     times = __get_index_for_record_shooting(sol_ode, 1).t
@@ -287,7 +287,7 @@ function get_periodic_orbit(sh::Shooting, x::AbstractVector, pars; kode...)
     end
     return BVPSolution(t = times, u = us)
 end
-get_periodic_orbit(sh::Shooting, x::AbstractVector, p::Real; kode...) = get_periodic_orbit(sh, x, setparam(sh, p); kode...)
+get_periodic_orbit(sh::Shooting, x::Union{AbstractVector, BorderedArray}, p::Real; kode...) = get_periodic_orbit(sh, x, setparam(sh, p); kode...)
 
 function get_po_solution(sh::Shooting, x::AbstractVector, pars; kode...)
     T = getperiod(sh, x)
