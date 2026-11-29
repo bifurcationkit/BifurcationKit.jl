@@ -369,7 +369,7 @@ This function turns an initial guess for a Fold / Hopf point into a solution to 
 - `ind_bif` bifurcation index in `br`
 
 # Optional arguments:
-- `options::NewtonPar`, default value `getcontparams(br).newton_options`
+- `options::NewtonPar`, default value `get_newton_options(br)`
 - `normN = norm`
 - `options` You can pass newton parameters different from the ones stored in `br` by using this argument `options`.
 - `bdlinsolver` bordered linear solver for the constraint equation
@@ -385,7 +385,7 @@ This function turns an initial guess for a Fold / Hopf point into a solution to 
 function newton(br::AbstractBranchResult,
                 ind_bif::Int64; 
                 normN = norm,
-                options = getcontparams(br).newton_options,
+                options = get_newton_options(br),
                 start_with_eigen = false,
                 lens2::AllOpticTypes = (@optic _),
                 kwargs...)
@@ -530,7 +530,7 @@ function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
         ζstar = pred.EigenVecAd(ds)
         # put back original options
         @reset optionsCont.newton_options.eigsolver =
-                getsolver(optionsCont.newton_options.eigsolver)
+                getsolver(get_newton_options(optionsCont).eigsolver)
         @reset optionsCont.newton_options.linsolver = prob_ma.linsolver
 
         branch = continuation_hopf(prob_vf, alg,
@@ -559,7 +559,7 @@ function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
         ζstar = pred.EigenVecAd(ds) |> real
         # put back original options
         @reset optionsCont.newton_options.eigsolver =
-                getsolver(optionsCont.newton_options.eigsolver)
+                getsolver(get_newton_options(optionsCont).eigsolver)
         @reset optionsCont.newton_options.linsolver = prob_ma.linsolver
 
         branch = continuation_fold(prob_vf, alg,

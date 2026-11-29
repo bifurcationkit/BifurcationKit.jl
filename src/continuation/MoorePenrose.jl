@@ -79,7 +79,7 @@ function update(alg_mp::MoorePenrose,
 
     if Tla == Nothing && alg.method != iterative
         if hasproperty(alg.ls, :solver) && isnothing(alg.ls.solver)
-            return @set alg.ls.solver = contParams.newton_options.linsolver
+            return @set alg.ls.solver = get_newton_options(contParams).linsolver
         end
     end
     if Tla != Nothing && alg.method == iterative
@@ -146,7 +146,7 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
     τ0 = state.τ
     z_pred = state.z_pred
 
-    (;tol, max_iterations, verbose) = contparams.newton_options
+    (;tol, max_iterations, verbose) = get_newton_options(contparams)
     (;p_min, p_max) = contparams
     linsolver = alg.ls
 

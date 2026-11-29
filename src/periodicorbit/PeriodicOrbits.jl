@@ -343,7 +343,7 @@ function continuation(discPO::AbstractShootingDiscretization,
                         contParams::ContinuationPar,
                         linear_algo::AbstractBorderedLinearSolver;
                         δ = convert(VI.scalartype(orbitguess), getdelta(discPO)),
-                        eigsolver = FloquetQaD(contParams.newton_options.eigsolver),
+                        eigsolver = FloquetQaD(get_newton_options(contParams).eigsolver),
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...)
@@ -478,7 +478,7 @@ function _continuation(hopfpt::Hopf,
     orbitguess_a = [pred.orbit(t - ϕ) for t in LinRange(0, 2pi, M + 1)[1:M]] # GIVES RUNTIME DISPATCH
     probPO, orbitguess = re_make(disc, bif_prob_rm, hopfpt, ζr, orbitguess_a, abs(2pi/pred.ω); orbit = pred.orbit)
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -487,7 +487,7 @@ function _continuation(hopfpt::Hopf,
             println("\n├─ Attempt branch switching\n──> Compute point on the current branch...")
         probPO isa PoincareShooting &&
             @warn "Poincaré Shooting does not work very well with stationary states."
-        optn = _contParams.newton_options
+        optn = get_newton_options(_contParams)
 
         # we start with the case of zero amplitude
         orbitzeroamp_a = [hopfpt.x0 for _ = 1:M]
@@ -681,7 +681,7 @@ function continuation(br::AbstractResult{PeriodicOrbitCont, Tprob},
 
     if usedeflation
         verbose && println("\n├─ Attempt branch switching\n──> Compute point on the current branch...")
-        optn = _contParams.newton_options
+        optn = get_newton_options(_contParams)
         # find point on the first branch
         # TODO! This should not be! Call it po_from_disc_newton ?
         sol0 = newton(new_disc, pred.po, optn; kwargs...)

@@ -198,7 +198,7 @@ This function turns an initial guess for a Fold point into a solution to the Fol
 # Simplified call
 Simplified call to refine an initial guess for a Fold point. More precisely, the call is as follows
 
-    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = getcontparams(br).newton_options, kwargs...)
+    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -275,7 +275,7 @@ end
 
 function newton_fold(br::AbstractBranchResult, ind_fold::Int;
                 prob = getprob(br),
-                options = getcontparams(br).newton_options,
+                options = get_newton_options(br),
                 kw...)
     foldpointguess = fold_point(br, ind_fold)
     bifpt = br.specialpoint[ind_fold]
@@ -397,7 +397,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     end
 
     # options for the Newton solver inherited from the ones provided by the user
-    options_newton = options_cont.newton_options
+    options_newton = get_newton_options(options_cont)
 
     𝐅 = FoldMinimallyAugmentedFormulation(
             re_make(prob; params = par),
@@ -428,7 +428,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     𝐅.CP = one(𝒯)
     𝐅.ZH = 1
 
-    eigensolver = FoldEig(getsolver(opt_fold_cont.newton_options.eigsolver), prob_fold)
+    eigensolver = FoldEig(getsolver(get_newton_options(opt_fold_cont).eigsolver), prob_fold)
 
     # define event for detecting codim 2 bifurcations, couple it with user passed events
     event_user = get(kwargs, :event, nothing)
@@ -449,7 +449,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     br = continuation(
         prob_fold, alg,
         (@set opt_fold_cont.newton_options.eigsolver = eigensolver);
-        linear_algo = BorderingBLS(solver = opt_fold_cont.newton_options.linsolver, check_precision = false),
+        linear_algo = BorderingBLS(solver = get_newton_options(opt_fold_cont).linsolver, check_precision = false),
         kwargs...,
         kind,
         normC,
@@ -498,7 +498,7 @@ function continuation_fold(prob,
         # jacobian adjoint at bifurcation point
         L★ = has_adjoint(prob) ? jacobian_adjoint(prob, bifpt.x, parbif) : transpose(L)
         # computation of zero adjoint eigenvector
-        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, geteigensolver(br); nev = nev, verbose = options_cont.newton_options.verbose)
+        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, geteigensolver(br); nev = nev, verbose = get_newton_options(options_cont).verbose)
         ζad = real.(ζ★)
         VI.scale!(ζad, 1 / real(VI.inner(ζ, ζ★))) # it can be useful to enforce real(), like for DDE
     else

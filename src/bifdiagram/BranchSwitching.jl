@@ -88,7 +88,7 @@ function continuation(br::AbstractResult{Tkind, Tprob},
 
                       usedeflation::Bool = false,
                       deflated_newton_kwargs = (
-                            max_iter_deflation = min(50, 15options_cont.newton_options.max_iterations),
+                            max_iter_deflation = min(50, 15 * get_newton_options(options_cont).max_iterations),
                             perturb_guess = identity,
                       ),
 
@@ -153,8 +153,8 @@ function continuation(br::AbstractResult{Tkind, Tprob},
 
     if usedeflation
         verbose && println("\n────▶ Compute point on the current branch with nonlinear deflation...")
-        optn = options_cont.newton_options
-        max_iter_deflation = get(deflated_newton_kwargs, :max_iter_deflation, min(50, 15options_cont.newton_options.max_iterations))
+        optn = get_newton_options(options_cont)
+        max_iter_deflation = get(deflated_newton_kwargs, :max_iter_deflation, min(50, 15 * get_newton_options(options_cont).max_iterations))
         verbosedeflation = get(deflated_newton_kwargs, :verbosedeflation, false)
         optnDf = setproperties(optn; max_iterations = max_iter_deflation, verbose = verbosedeflation)
 
@@ -279,8 +279,8 @@ function get_first_points_on_branch(br::AbstractBranchResult,
     𝒯 = VI.scalartype(bpnf.x0)
 
     # attempting now to convert the guesses from the normal form into true zeros of F
-    optn = options_cont.newton_options
-    max_iter_deflation = get(deflated_newton_kwargs, :max_iter_deflation, min(50, 15options_cont.newton_options.max_iterations))
+    optn = get_newton_options(options_cont)
+    max_iter_deflation = get(deflated_newton_kwargs, :max_iter_deflation, min(50, 15 * get_newton_options(options_cont).max_iterations))
     verbosedeflation = get(deflated_newton_kwargs, :verbosedeflation, false)
     perturb_guess = get(deflated_newton_kwargs, :perturb_guess, identity)
     lsdefop = get(deflated_newton_kwargs, :linsolver, DeflatedProblemCustomLS())

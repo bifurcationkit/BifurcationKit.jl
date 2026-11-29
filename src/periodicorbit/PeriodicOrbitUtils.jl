@@ -4,14 +4,14 @@
 Update the continuation parameters according to a problem. This can be useful for branching from PD points where the linear solvers have to be updated, e.g. the number of unknowns is roughly doubled.
 """
 function _update_cont_params(contParams::ContinuationPar, ::AbstractShootingDiscretization, orbitguess)
-    if contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(contParams).linsolver isa GMRESIterativeSolvers
         @reset contParams.newton_options.linsolver.N = length(orbitguess)
     end
     return contParams
 end
 
 function _update_cont_params(cont_params::ContinuationPar, coll::Collocation, orbitguess)
-    if cont_params.newton_options.linsolver isa COPLS
+    if get_newton_options(cont_params).linsolver isa COPLS
         @reset cont_params.newton_options.linsolver = COPLS(COPCACHE(coll, Val(0)))
     end
     return cont_params

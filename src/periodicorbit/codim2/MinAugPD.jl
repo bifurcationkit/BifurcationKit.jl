@@ -320,7 +320,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     lens1 != getlens(prob) && error("lens1 must be the continuation parameter. You only passed $lens1")
 
     # options for the Newton solver inheritated from the ones the user provided
-    newton_options = options_cont.newton_options
+    newton_options = get_newton_options(options_cont)
 
     𝐏𝐝 = PeriodDoublingMinimallyAugmentedFormulation(
             re_make(prob; params = par),
@@ -357,7 +357,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     𝐏𝐝.R2  = one(𝒯)
 
     # eigen solver
-    eigsolver = FoldEig(getsolver(opt_pd_cont.newton_options.eigsolver), prob_pd)
+    eigsolver = FoldEig(getsolver(get_newton_options(opt_pd_cont).eigsolver), prob_pd)
 
     # change the plotter
     _kwargs = (record_from_solution = record_from_solution(prob), plot_solution = plot_solution)
@@ -374,7 +374,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     br_pd_po = continuation(
         prob_pd, alg,
         (@set opt_pd_cont.newton_options.eigsolver = eigsolver);
-        linear_algo = BorderingBLS(solver = opt_pd_cont.newton_options.linsolver, check_precision = false),
+        linear_algo = BorderingBLS(solver = get_newton_options(opt_pd_cont).linsolver, check_precision = false),
         kwargs...,
         kind,
         normC,

@@ -93,7 +93,7 @@ function _step_size_control!(state, contparams::ContinuationPar, verbosity)
     ds = state.ds
     if converged(state) == false
         if  abs(ds) <= contparams.dsmin
-            @error "Failure to converge with given tolerance = $(contparams.newton_options.tol).\nStep = $(state.step)\nYou can decrease the tolerance or pass a different norm using the argument `normC`.\nWe reached the smallest value [dsmin] valid for ds, namely $(contparams.dsmin).\nStopping continuation at continuation step $(state.step)."
+            @error "Failure to converge with given tolerance = $(get_newton_options(contparams).tol).\nStep = $(state.step)\nYou can decrease the tolerance or pass a different norm using the argument `normC`.\nWe reached the smallest value [dsmin] valid for ds, namely $(contparams.dsmin).\nStopping continuation at continuation step $(state.step)."
             # we stop the continuation
             state.retcode = ReturnCode.DsLessThanMin
             state.stopcontinuation = true
@@ -103,7 +103,7 @@ function _step_size_control!(state, contparams::ContinuationPar, verbosity)
         (verbosity > 0) && printstyled("Halving ds to $(dsnew)\n", color = :red)
 
     else
-        dsnew = _step_growth(ds, contparams.a, contparams.newton_options.max_iterations, state.itnewton)
+        dsnew = _step_growth(ds, contparams.a, get_newton_options(contparams).max_iterations, state.itnewton)
     end
 
     dsnew = clamp_ds(dsnew, contparams)

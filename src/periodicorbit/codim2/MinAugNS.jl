@@ -339,7 +339,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     lens1 != getlens(prob) && error("lens1 must be the continuation parameter. You only passed $lens1")
 
     # options for the Newton Solver inheritated from the ones the user provided
-    newton_options = options_cont.newton_options
+    newton_options = get_newton_options(options_cont)
 
     𝐍𝐒 = NeimarkSackerMinimallyAugmentedFormulation(
             re_make(prob; params = par),
@@ -378,7 +378,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     𝐍𝐒.R4 = zero(𝒯)
 
     # eigen solver
-    eigsolver = HopfEig(getsolver(opt_ns_cont.newton_options.eigsolver), prob_ns)
+    eigsolver = HopfEig(getsolver(get_newton_options(opt_ns_cont).eigsolver), prob_ns)
 
     # change the plot and record functions
     _kwargs = (;plot_solution = plot_solution)
@@ -394,7 +394,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     br_ns_po = continuation(
                     prob_ns, alg,
                     (@set opt_ns_cont.newton_options.eigsolver = eigsolver);
-                    linear_algo = BorderingBLS(solver = opt_ns_cont.newton_options.linsolver, check_precision = false),
+                    linear_algo = BorderingBLS(solver = get_newton_options(opt_ns_cont).linsolver, check_precision = false),
                     kwargs...,
                     kind,
                     event,

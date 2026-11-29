@@ -1125,7 +1125,7 @@ function continuation_po(trap::Trapeze,
                             alg::AbstractContinuationAlgorithm,
                             contParams::ContinuationPar,
                             linear_algo::AbstractBorderedLinearSolver;
-                            eigsolver = FloquetQaD(contParams.newton_options.eigsolver),
+                            eigsolver = FloquetQaD(get_newton_options(contParams).eigsolver),
                             record_from_solution = nothing,
                             plot_solution = nothing,
                             kwargs...)
@@ -1135,7 +1135,7 @@ function continuation_po(trap::Trapeze,
     @assert jacobianPO in _trapezoid_jacobian_type "This jacobian is not defined.\nPlease chose another in $_trapezoid_jacobian_type."
 
     M, N = size(trap)
-    options = contParams.newton_options
+    options = get_newton_options(contParams)
 
     # we need to specialize the eigensolver for the computation of Floquet coefficients
     if compute_eigenelements(contParams)
@@ -1178,7 +1178,7 @@ function continuation_po(trap::Trapeze,
         # we change the linear solver
         contParams = @set contParams.newton_options.linsolver = lspo
         # we have to change the Bordered linearsolver to cope with our lspo
-        linear_algo = @set linear_algo.solver = contParams.newton_options.linsolver
+        linear_algo = @set linear_algo.solver = get_newton_options(contParams).linsolver
         alg = update(alg, contParams, linear_algo)
         kwargs_continuation = (kwargs...,
                                 kind = PeriodicOrbitCont(),
@@ -1216,7 +1216,7 @@ function continuation(trap::Trapeze,
                         record_from_solution = (u, p; k...) -> (period = u[end],),
                         linear_algo = nothing,
                         kwargs...)
-    _linear_algo = isnothing(linear_algo) ?  BorderingBLS(solver = _contParams.newton_options.linsolver, check_precision = false) : linear_algo
+    _linear_algo = isnothing(linear_algo) ?  BorderingBLS(solver = get_newton_options(_contParams).linsolver, check_precision = false) : linear_algo
     return continuation_po(trap, orbitguess, alg, _contParams, _linear_algo; record_from_solution, kwargs...)
 end
 

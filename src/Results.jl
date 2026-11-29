@@ -176,6 +176,7 @@ Base.length(br::AbstractBranchResult) = length(br.branch)
 getalg(br::AbstractBranchResult) = getfield(br, :alg)
 get_solution(br::ContResult, i) = getfield(br, :sol)[i]
 @inline getcontparams(br::ContResult) = getfield(br, :contparams)
+@inline get_newton_options(br::ContResult) = get_newton_options(getcontparams(br))
 getkind(br::ContResult) = getfield(br, :kind)
 getkind(br::AbstractVector{ <: ContResult}) = getkind(first(br))
 
@@ -455,6 +456,7 @@ getprob(br::Branch) = getprob(_firstbranch(getbranches(br)))
 getalg(br::Branch) = getalg(_firstbranch(getbranches(br)))
 getkind(br::Branch) = getkind(getbranches(br))
 getcontparams(br::Branch) = getcontparams(_firstbranch(getbranches(br)))
+@inline get_newton_options(br::Branch) = get_newton_options(getcontparams(br))
 geteigensolver(br::Branch) = geteigensolver(getcontparams(br))
 
 """

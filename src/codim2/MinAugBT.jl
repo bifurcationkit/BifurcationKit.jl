@@ -266,7 +266,7 @@ This function turns an initial guess for a BT point into a solution to the BT pr
 # Simplified call
 Simplified call to refine an initial guess for a BT point. More precisely, the call is as follows
 
-    newton(br::AbstractBranchResult, ind_bt::Int; options = getcontparams(br).newton_options, kwargs...)
+    newton(br::AbstractBranchResult, ind_bt::Int; options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -355,7 +355,7 @@ This function turns an initial guess for a Bogdanov-Takens point into a solution
 - `ind_bif` bifurcation index in `br`
 
 # Optional arguments:
-- `options::NewtonPar`, default value `getcontparams(br).newton_options`
+- `options::NewtonPar`, default value `get_newton_options(br)`
 - `normN = norm`
 - `bdlinsolver` bordered linear solver for the constraint equation
 - `start_with_eigen = false` whether to start the Minimally Augmented problem with information from eigen elements. If `start_with_eigen = false`, then:
@@ -373,7 +373,7 @@ This function turns an initial guess for a Bogdanov-Takens point into a solution
 function newton_bt(br::AbstractResult{Tkind, Tprob}, ind_bt::Int;
                 probvf = getprob(br).prob.prob_vf,
                 normN = norm,
-                options = getcontparams(br).newton_options,
+                options = get_newton_options(br),
                 nev = getcontparams(br).nev,
                 start_with_eigen = false,
                 a = nothing,

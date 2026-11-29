@@ -1185,7 +1185,7 @@ function continuation(coll::Collocation,
                     record_from_solution = nothing,
                     plot_solution = nothing,
                     kwargs...)
-    options = contParams.newton_options
+    options = get_newton_options(contParams)
     linear_algo, jacPO, options, eigsolver = _update_solver_copbls(coll, orbitguess, options, eigsolver, δ, linear_algo)
 
     # we have to change the Bordered linear solver to cope with our type FloquetWrapper

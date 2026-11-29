@@ -326,7 +326,7 @@ This function turns an initial guess for a Hopf point into a solution to the Hop
 # Simplified call:
 Simplified call to refine an initial guess for a Hopf point. More precisely, the call is as follows
 
-    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = getcontparams(br).newton_options, kwargs...)
+    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -404,7 +404,7 @@ end
 
 function newton_hopf(br::AbstractBranchResult, ind_hopf::Int;
             prob = getprob(br),
-            options = getcontparams(br).newton_options,
+            options = get_newton_options(br),
             kw...)
     guessₕ = hopf_point(br, ind_hopf)
     bifpt = br.specialpoint[ind_hopf]
@@ -452,7 +452,7 @@ function update!(𝐏𝐛::HopfMAProblem, iter, state::ContState)
     𝐇.b .= bd_vec.v ./ 𝐇.norm(bd_vec.v)
 
     # we stop continuation at Bogdanov-Takens points
-    threshBT = 100 * getcontparams(iter).newton_options.tol
+    threshBT = 100 * get_newton_options(getcontparams(iter)).tol
     # if the frequency is null, this is not a Hopf point, we halt the process
     isbt = abs(ω) < threshBT
 
@@ -531,7 +531,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
                 update_minaug_every_step = 1,
                 normC = norm,
 
-                linsolve_adjoint = options_cont.newton_options.linsolver,
+                linsolve_adjoint = get_newton_options(options_cont).linsolver,
                 bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                 bdlinsolver_adjoint::AbstractBorderedLinearSolver = bdlinsolver,
 
@@ -545,7 +545,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     lens1 != getlens(prob_vf) && error("lens1 must be the continuation parameter. You passed $lens1. Perhaps you meant $lens2")
 
     # options for the Newton solver inherited from the ones provided by the user
-    options_newton = options_cont.newton_options
+    options_newton = get_newton_options(options_cont)
     # tolerance for detecting BT bifurcation and stopping continuation
     threshBT = 100options_newton.tol
 
@@ -581,7 +581,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     𝐇.GH = one(eTb)
 
     # eigen solver
-    eigsolver = HopfEig(getsolver(opt_hopf_cont.newton_options.eigsolver), prob_hopf)
+    eigsolver = HopfEig(getsolver(get_newton_options(opt_hopf_cont).eigsolver), prob_hopf)
 
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events
@@ -596,7 +596,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
         end
         # careful here, we need to adjust the tolerance for stability to avoid
         # spurious ZH or HH bifurcations
-        @reset opt_hopf_cont.tol_stability = max(10opt_hopf_cont.newton_options.tol, opt_hopf_cont.tol_stability)
+        @reset opt_hopf_cont.tol_stability = max(10 * get_newton_options(opt_hopf_cont).tol, opt_hopf_cont.tol_stability)
     else
         event = if isnothing(event_user)
             event_codim2
@@ -611,7 +611,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
                 (@set opt_hopf_cont.newton_options.eigsolver = eigsolver);
                 kwargs...,
                 kind,
-                linear_algo = BorderingBLS(solver = opt_hopf_cont.newton_options.linsolver, check_precision = false),
+                linear_algo = BorderingBLS(solver = get_newton_options(opt_hopf_cont).linsolver, check_precision = false),
                 normC,
                 finalise_solution = get(kwargs, :finalise_solution, finalise_default),
                 event
@@ -657,7 +657,7 @@ function continuation_hopf(prob,
         Mass = getmassmatrix(prob, bifpt.x, parbif)
         L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
 
-        ζ★, = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(br); nev, verbose = options_cont.newton_options.verbose)
+        ζ★, = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(br); nev, verbose = get_newton_options(options_cont).verbose)
         ζad = VI.scale(ζ★, 1 / dot_with_mass(ζ★, Mass, ζ))
     else
         (; ζ, ζad) = _init_hopf_vectors_minaug(prob, bifpt.x, parbif, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)

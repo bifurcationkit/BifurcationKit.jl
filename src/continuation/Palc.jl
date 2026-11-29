@@ -104,7 +104,7 @@ function update(alg::PALC, contParams::ContinuationPar, linear_algo::Tla) where 
     if Tla == Nothing
         if isnothing(alg.bls.solver)
             bls = alg.bls
-            return @set alg.bls = update_bls(bls, contParams.newton_options.linsolver)
+            return @set alg.bls = update_bls(bls, get_newton_options(contParams).linsolver)
         end
     else
         return @set alg.bls = linear_algo
@@ -203,7 +203,7 @@ function newton_palc(iter::AbstractContinuationIterable,
     τ0 = state.τ
     (;z_pred, ds) = state
 
-    (;tol, max_iterations, verbose, α, αmin, linesearch) = contparams.newton_options
+    (;tol, max_iterations, verbose, α, αmin, linesearch) = get_newton_options(contparams)
     (;p_min, p_max) = contparams
     linsolver = get_bordered_linsolver(iter)
 

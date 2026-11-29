@@ -291,7 +291,7 @@ function get_normal_form1d(prob::AbstractBifurcationProblem,
     verbose && println("━"^53*"\n┌─ Normal form computation for 1d kernel")
     verbose && println("├─ analyse bifurcation at p = ", bifpt.param)
 
-    options = getcontparams(br).newton_options
+    options = get_newton_options(br)
 
     p = bifpt.param
     # parameter for vector field
@@ -746,7 +746,7 @@ function get_normal_formNd(prob::AbstractBifurcationProblem,
     verbose && println("━"^53*"\n──▶ Normal form Computation for a $N-d kernel")
     verbose && println("──▶ analyse bifurcation at p = ", bifpt.param)
 
-    options = getcontparams(br).newton_options
+    options = get_newton_options(br)
 
     if ~(bifpt.x isa 𝒯eigvec)
         @error "The type of the equilibrium $(typeof(bifpt.x)) does not match the one of the eigenvectors $(𝒯eigvec).\nYou can keep your choice by using the option `𝒯eigvec` in `get_normal_form` to specify the type of the equilibrum."
@@ -1177,7 +1177,7 @@ function hopf_normal_form(prob::AbstractBifurcationProblem,
     end
 
     verbose && println("━"^53*"\n──▶ Hopf normal form computation")
-    options = getcontparams(br).newton_options
+    options = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_hopf]
@@ -1551,7 +1551,7 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
 
     verbose && println("━"^53*"\n──▶ Neimark-Sacker normal form computation")
 
-    options = getcontparams(br).newton_options
+    options = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_ns]

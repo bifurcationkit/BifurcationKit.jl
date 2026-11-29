@@ -16,6 +16,13 @@ f(u, p) = @. p.r * u - u^3
     iter = BK.ContIterable(prob, PALC(), opt)
     @test BK.geteigensolver(iter) == BK.geteigensolver(opt)
 
+    # getcontparams on ContResult and ContIterable
+    @test BK.getcontparams(contres) == opt
+    @test BK.getcontparams(iter) == opt
+
+    @test BK.get_newton_options(contres) == opt.newton_options
+    @test BK.get_newton_options(contres) == BK.get_newton_options(BK.getcontparams(contres))
+
     bp = contres.specialpoint[1] # pitchfork bifurcation
 
     # Test slicing of ContResult object
@@ -47,6 +54,9 @@ end
     contres = BK.continuation(prob, PALC(), opt)
     branch = BK.continuation(contres, 1)
     @assert typeof(branch) <: BK.Branch
+    @test BK.getcontparams(branch) == opt
+    @test BK.get_newton_options(branch) == opt.newton_options
+    @test BK.get_newton_options(branch) == BK.get_newton_options(BK.getcontparams(branch))
     bp = branch.specialpoint[1] # pitchfork bifurcation
 
     # Test slicing of Branch object

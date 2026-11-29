@@ -52,7 +52,7 @@ function cusp_normal_form(𝐏𝐛,
     nev = min(2N, nev)
 
     # newton parameters
-    options = getcontparams(br).newton_options
+    options = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_bif]
@@ -606,7 +606,7 @@ function bogdanov_takens_normal_form(𝐏𝐛,
     verbose && println("━"^53*"\n──▶ Bogdanov-Takens Normal form computation")
 
     # newton parameters
-    optionsN = getcontparams(br).newton_options
+    optionsN = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_bif]
@@ -754,7 +754,7 @@ function bautin_normal_form(𝐏𝐛::HopfMAProblem,
     nev = max(N, nev)
 
     # newton parameters
-    optionsN = getcontparams(br).newton_options
+    optionsN = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_bif]
@@ -1141,7 +1141,7 @@ function zero_hopf_normal_form(𝐏𝐛,
     nev = max(N, nev)
 
     # newton parameters
-    optionsN = getcontparams(br).newton_options
+    optionsN = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_bif]
@@ -1582,7 +1582,7 @@ function hopf_hopf_normal_form(𝐏𝐛,
     nev = max(N, nev)
 
     # newton parameters
-    optionsN = getcontparams(br).newton_options
+    optionsN = get_newton_options(br)
 
     # bifurcation point
     bifpt = br.specialpoint[ind_bif]

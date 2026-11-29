@@ -112,7 +112,7 @@ function updatebranch!(dcIter::DefContIterable,
 
     getpredictor!(state, it)
     pbnew = re_make(getprob(it); u0 = _copy(getx(state)), params = setparam(it, current_param))
-    sol1 = solve(pbnew, defOp, getcontparams(it).newton_options, alg.jacobian;
+    sol1 = solve(pbnew, defOp, get_newton_options(getcontparams(it)), alg.jacobian;
                     normN = it.normC,
                     callback = it.callback_newton,
                     iterationC = step,
@@ -208,7 +208,7 @@ function _deflated_continuation(prob::AbstractBifurcationProblem,
             normC = norm,
             kwcont...)
 
-    algdc = @set algdc.max_iter_defop = algdc.max_iter_defop * contParams.newton_options.max_iterations
+    algdc = @set algdc.max_iter_defop = algdc.max_iter_defop * get_newton_options(contParams).max_iterations
     # allow to remove the corner case and associated specific return variables, type stable
     defOp = algdc.deflation_operator
     if isempty(defOp)
@@ -244,7 +244,7 @@ function _DC_get_new_solution(dc_iter::DefContIterable,
     alg = dc_iter.alg
     par = getparams(cont_iter.prob)
     lens = getlens(cont_iter)
-    optnewton = contParams.newton_options
+    optnewton = get_newton_options(contParams)
     u0 = _copy(getx(_st)) # maybe we can remove this copy?
     prob_df = re_make(cont_iter.prob;
                         u0 = alg.perturb_solution(u0, _p, _idb),
@@ -278,7 +278,7 @@ function deflatedContinuation(dc_iter::DefContIterable,
     current_param = _get(par, lens)
 
     # extract the newton options
-    optnewton = contParams.newton_options
+    optnewton = get_newton_options(contParams)
 
     nstep = 0
     while ((contParams.p_min < current_param < contParams.p_max) || nstep == 0) &&
