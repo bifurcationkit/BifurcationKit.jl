@@ -5,6 +5,8 @@ _dF_vector_field(coll::Collocation, x, p, dx) = dF(coll.prob_vf, x, p, dx)
 _d2F_vector_field(sh::Shooting, x, p, dx1, dx2) = d2vector_field(sh.flow, x, p, dx1, dx2)
 _d2F_vector_field(coll::Collocation, x, p, dx1, dx2) = d2F(coll.prob_vf, x, p, dx1, dx2)
 
+@inline _set_poincare_constraint!(x::AbstractVector, val) = (x[end] = val; x)
+@inline _set_poincare_constraint!(x::BorderedArray, val) = (x.p = val; x)
 """
 $(TYPEDEF)
 
@@ -97,40 +99,40 @@ function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh },
     sh = get_discretization(Π.probpo)
 
     M = get_mesh_size(Π)
-    N = div(length(Π.po) - 1, M+1)
     T⁰ = getperiod(sh, Π.po)  # period of the reference periodic orbit
     tₘ = _extract_period(x)   # estimate of the last bit for the return time
 
-    # extract the orbit guess and reshape it into a matrix as it is more convenient to handle
     po_m = get_time_slices(sh, Π.po)
-    # unknowns are po₁, po₂, ..., poₘ, period
-    @assert size(po_m) == (N, M+1)
+    N = length(_getindex(po_m, 1))
+    po_m isa AbstractMatrix && @assert size(po_m) == (N, M+1)
 
     xm = get_time_slices(Π, x)
-    # unknowns are x₂, ..., xₘ, tΣ
 
-    # variable to hold the computed result
-    out = similar(x, typeof(x[1] * x₁[1] * _get(par, getlens(sh))))
+    𝒯 = _poincare_scalartype(sh, x, x₁, par)
+    out = VI.zerovector(x, 𝒯)
     outm = get_time_slices(Π, out)
 
     if M == 0
-        𝒯 = typeof(x[1] * x₁[1])
-        # this type promotion is for ForwardDiff
-        out[1] = Π.Σ(_evolve_flow_prm(Π, 𝒯.(x₁), par, tₘ * T⁰).u, T⁰)
+        _set_poincare_constraint!(out,  Π.Σ(_evolve_flow_prm(Π, x₁, par, tₘ * T⁰).u, T⁰))
         return out
     end
 
     if ~isparallel(sh)
-        outm[:, 1] .= _evolve_flow_prm(Π, x₁, par, sh.ds[1] * T⁰).u .- xm[:, 1]
+        _copyto_slice!(_getindex(outm, 1), _evolve_flow_prm(Π, x₁, par, sh.ds[1] * T⁰).u .- _getindex(xm, 1))
         for ii in 1:M-1
-            outm[:, ii+1] .= _evolve_flow_prm(Π, xm[:, ii], par, sh.ds[ii] * T⁰).u .- xm[:, ii+1]
+            _copyto_slice!(_getindex(outm, ii+1), _evolve_flow_prm(Π, _getindex(xm, ii), par, sh.ds[ii] * T⁰).u .- _getindex(xm, ii+1))
         end
-        out[end] = Π.Σ(_evolve_flow_prm(Π, xm[:, M], par, tₘ * T⁰).u, T⁰)
+        _set_poincare_constraint!(out, Π.Σ(_evolve_flow_prm(Π, _getindex(xm, M), par, tₘ * T⁰).u, T⁰))
     else
-        # call jacobian of the flow
+        xm isa AbstractMatrix || error("Not implemented yet. Try to use an AbstractVector instead")
         solOde = _evolve_flow_prm(Π, hcat(x₁, xm), par, sh.ds .* T⁰)
         for ii in 1:M
-            outm[:, ii] .= @views solOde[ii][2] .- xm[:, ii]
+            _copyto_slice!(_getindex(outm, ii), @views(solOde[ii][2] .- _getindex(xm, ii)))
+        end
+        _set_poincare_constraint!(out, Π.Σ(_evolve_flow_prm(Π, _getindex(xm, M), par, tₘ * T⁰)[1].u, T⁰))
+    end
+    return out
+end
         end
         out[end] = Π.Σ(_evolve_flow_prm(Π, xm[:, M], par, tₘ * T⁰)[1].u, T⁰)
     end
@@ -225,9 +227,7 @@ function _solve(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl }, xₛ, par)
     # we construct the initial guess
     x₀ = _copy(Π.po)
     mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
-    probΠ = BifurcationProblem(mapΠ,
-                                x₀,
-                                par)
+    probΠ = BifurcationProblem(mapΠ, x₀, par)
     solΠ = solve(probΠ, Newton(), __poincare_solve_options(Π.options))
     ~solΠ.converged && @error "Newton failed!! We did not succeed in computing the Poincaré return map. Residuals = $(solΠ.residuals)"
     return solΠ.u
@@ -413,6 +413,7 @@ _R01_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x, pars, t
 _R11_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x, pars, dx, t, lens, p₀)  = R11(get_discretization(Π.probpo).flow, x, pars, dx, t, lens, p₀)
 _R20_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x, pars, dx1, dx2, t)      = R20(get_discretization(Π.probpo).flow, x, pars, dx1, dx2, t)
 _R30_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x, pars, dx1, dx2, dx3, t) = R30(get_discretization(Π.probpo).flow, x, pars, dx1, dx2, dx3, t)
+
 # JVP of ::PoincaréMap
 function d1F(Π::PoincaréMap, x, pars, h)
     @assert length(x) == length(h)
@@ -422,7 +423,7 @@ function d1F(Π::PoincaréMap, x, pars, h)
     Fx = _vector_field_prm(disc, Πx, pars)
     y = _evolve_flow_prm(Π, Val(:SerialdFlow), x, pars, h, tΣ).du
     # differential of return time
-    ∂th = - LA.dot(normal, y) / LA.dot(normal, Fx)
+    ∂th = - VI.inner(normal, y) / VI.inner(normal, Fx)
     out = @. y + ∂th * Fx
     return (u = out, t = ∂th)
 end
@@ -496,7 +497,19 @@ $(TYPEDSIGNATURES)
 
 Compute the monodromy matrix of the Poincaré Return Map. It returns a dense matrix `Matrix{𝒯p}` where `𝒯p` is the promotion of the type `𝒯` of `x` with the type of the parameter value.
 """
-function jacobian(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯} # TODO: used for what? what about matrix-free?
+function jacobian(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, x::AbstractVector{𝒯}, pars) where {𝒯}
+    jacobian = Π.jacobian
+    if jacobian == MatrixFree()
+        return dx -> d1F(Π, x, pars, dx).u
+    end
+    return jacobian_poincarémap(Π, x, pars)
+end
+
+function jacobian(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl}, x, pars)
+    return jacobian_poincarémap(Π, x, pars)
+end
+
+function jacobian_poincarémap(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯}
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
 
@@ -506,12 +519,12 @@ function jacobian(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯} 
     N = length(x)
     𝒯p = promote_type(𝒯, typeof(_get(pars, getlens(disc))))
     Mono = zeros(𝒯p, N, N)
-    h = zeros(𝒯p, N)
+    h = VI.zerovector(x, 𝒯p)
     for i in eachindex(h)
         h[i] += 1
         y = _evolve_flow_prm(Π, Val(:SerialdFlow), x, pars, h, tΣ).du
         # differential of return time
-        ∂th = - LA.dot(normal, y) / LA.dot(normal, Fx)
+        ∂th = - VI.inner(normal, y) / VI.inner(normal, Fx)
         out = @. y + ∂th * Fx
         Mono[:, i] .= out
         h[i] -= 1
@@ -537,12 +550,12 @@ function d2F(Π::PoincaréMap, x, pars, h₁, h₂)
     ∂2ϕh12 = ∂2ϕ(x, h₁, h₂)
 
     # differentials of return times
-    ∂th1 = -LA.dot(normal, ∂ϕh1) / LA.dot(normal, Fx)
+    ∂th1 = -VI.inner(normal, ∂ϕh1) / VI.inner(normal, Fx)
     y = dvf(Πx, ∂Πh2) .* ∂th1 .+ ∂2ϕh12 .+ dvf(Πx, ∂ϕh1) .* ∂th2
-    ∂2t = -LA.dot(normal, y) / LA.dot(normal, Fx)
+    ∂2t = -VI.inner(normal, y) / VI.inner(normal, Fx)
     y .+= ∂2t .* Fx
 
-    abs(LA.dot(normal, y)) > 1e-10 && @error "[d2F-PoincaréMap] This dot product <normal, y> is not zero, $(abs(LA.dot(normal, y)))"
+    abs(VI.inner(normal, y)) > 1e-10 && @error "[d2F-PoincaréMap] This dot product <normal, y> is not zero, $(abs(VI.inner(normal, y)))"
 
     return (u = y, t = ∂2t)
 end
@@ -574,7 +587,6 @@ function d3F(Π::PoincaréMap, x, pars, h₁, h₂, h₃)
 
     ∂ϕh1 = ∂ϕ(x, h₁)
     ∂ϕh2 = ∂ϕ(x, h₂)
-    ∂ϕh3 = ∂ϕ(x, h₃)
 
     ∂2ϕ12  = ∂2ϕ(x, h₁, h₂)
     ∂3ϕ123 = ∂3ϕ(x, h₁, h₂, h₃)
@@ -596,9 +608,9 @@ function d3F(Π::PoincaréMap, x, pars, h₁, h₂, h₃)
            dvf(Πx, ∂ϕh1) .* ∂2t23
 
     # we compute dτ(x)[h₁, h₂, h₃]
-    ∂3t = -LA.dot(normal, y) / LA.dot(normal, Fx)
+    ∂3t = -VI.inner(normal, y) / VI.inner(normal, Fx)
     out = y .+ ∂3t .* Fx
 
-    abs(LA.dot(normal, out)) > 1e-10 && @error "This product <normal, out> is not zero $(abs(LA.dot(normal, out))) > 1e-10"
+    abs(VI.inner(normal, out)) > 1e-10 && @error "This product <normal, out> is not zero $(abs(VI.inner(normal, out))) > 1e-10"
     return (u = out, t = ∂3t)
 end
