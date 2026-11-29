@@ -1,5 +1,9 @@
 _vector_field_prm(sh::Shooting, x, p) = vector_field(sh.flow, x, p)
 _vector_field_prm(coll::Collocation, x, p) = residual(coll.prob_vf, x, p)
+_dF_vector_field(sh::Shooting, x, p, dx) = dvector_field(sh.flow, x, p, dx)
+_dF_vector_field(coll::Collocation, x, p, dx) = dF(coll.prob_vf, x, p, dx)
+_d2F_vector_field(sh::Shooting, x, p, dx1, dx2) = d2vector_field(sh.flow, x, p, dx1, dx2)
+_d2F_vector_field(coll::Collocation, x, p, dx1, dx2) = d2F(coll.prob_vf, x, p, dx1, dx2)
 
 """
 $(TYPEDEF)
@@ -253,13 +257,13 @@ end
 $(TYPEDSIGNATURES)
 
 Derivative ``\\frac{\\partial}{\\partial p}`` of the Poincaré return map ``\\Pi`` and return time `t_\\Sigma`.
+The parameter axis is specified by `lens`, which defaults to `getlens(disc)`.
 
 Returns `(∂Π/∂p, ∂t/∂p)`.
 """
-function R01(Π::PoincaréMap, x, pars)
+function R01(Π::PoincaréMap, x, pars, lens = getlens(get_discretization(Π.probpo)))
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
-    lens = getlens(disc)
     p₀ = _get(pars, lens)
 
     Πx, tΣ = Π(x, pars)
@@ -275,20 +279,20 @@ end
 $(TYPEDSIGNATURES)
 
 Mixed partial derivative ``\\frac{\\partial}{\\partial p} [\\frac{\\partial \\Pi}{\\partial x} \\cdot h_1]`` of the Poincaré return map.
+The parameter axis is specified by `lens`, which defaults to `getlens(disc)`.
 """
-function R11(Π::PoincaréMap, x, pars, h₁)
+function R11(Π::PoincaréMap, x, pars, h₁, lens = getlens(get_discretization(Π.probpo)))
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
-    lens = getlens(disc)
     p₀ = _get(pars, lens)
 
     Πx, tΣ = Π(x, pars)
     Fx₀ = _vector_field_prm(disc, Πx, pars)
     VF(z) = _vector_field_prm(disc, z, pars)
-    dvf(z,h) = ForwardDiff.derivative(t -> VF(z .+ t .* h), 0)
+    dvf(z,h) = _dF_vector_field(disc, z, pars, h)
 
     # ∂Π/∂p and ∂t/∂p
-    r01 = R01(Π, x, pars)
+    r01 = R01(Π, x, pars, lens)
     ∂Π_∂p = r01.u; ∂t_∂p = r01.t
 
     # d1F at the base point
@@ -346,17 +350,17 @@ function d2F(Π::PoincaréMap, x, pars, h₁, h₂)
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
     VF(z) = _vector_field_prm(disc, z, pars)
-    dvf(z, h) = ForwardDiff.derivative(t -> VF(z .+ t .* h), 0)
+    dvf(z,h) = _dF_vector_field(disc, z, pars, h)
 
     Πx, tΣ = Π(x, pars)
     Fx = _vector_field_prm(disc, Πx, pars)
-    ∂Πh2, ∂th2 = d1F(Π, x, pars, h₂) # TODO: not good, we recompute a lot
+    ∂Πh2, ∂th2 = d1F(Π, x, pars, h₂) # TODO: not good, we recompute this a lot
 
     ∂ϕ(z,h) = _evolve_flow_prm(Π, Val(:SerialdFlow), z, pars, h, tΣ).du
     ∂2ϕ(z,h1,h2) = _R20_evolve_flow_prm(Π, z, pars, h1, h2, tΣ)
 
-    ∂ϕh1 = ∂ϕ(x,h₁)
-    ∂2ϕh12 = ∂2ϕ(x,h₁,h₂)
+    ∂ϕh1 = ∂ϕ(x, h₁)
+    ∂2ϕh12 = ∂2ϕ(x, h₁, h₂)
 
     # differentials of return times
     ∂th1 = -LA.dot(normal, ∂ϕh1) / LA.dot(normal, Fx)
@@ -376,8 +380,8 @@ function d3F(Π::PoincaréMap, x, pars, h₁, h₂, h₃)
     Πx, tΣ = Π(x, pars)
 
     VF(z) = _vector_field_prm(disc, z, pars)
-    dvf(z,h) = ForwardDiff.derivative(t -> VF(z .+ t .* h), 0)
-    d2vf(z,h1,h2) = ForwardDiff.derivative(t -> dvf(z .+ t .* h2, h1), 0)
+    dvf(z,h) = _dF_vector_field(disc, z, pars, h)
+    d2vf(z,h1,h2) = _d2F_vector_field(disc, z, pars, h1, h2)
 
     ∂ϕ(z,h) = _evolve_flow_prm(Π, Val(:SerialdFlow), z, pars, h, tΣ).du
     ∂2ϕ(z,h1,h2) = _R20_evolve_flow_prm(Π, z, pars, h1, h2, tΣ)
@@ -394,9 +398,9 @@ function d3F(Π::PoincaréMap, x, pars, h₁, h₂, h₃)
     Fx = VF(Πx)
     ∂2FΠh23 = d2vf(Πx, ∂Πh2, ∂Πh3)
 
-    ∂ϕh1 = ∂ϕ(x,h₁)
-    ∂ϕh2 = ∂ϕ(x,h₂)
-    ∂ϕh3 = ∂ϕ(x,h₃)
+    ∂ϕh1 = ∂ϕ(x, h₁)
+    ∂ϕh2 = ∂ϕ(x, h₂)
+    ∂ϕh3 = ∂ϕ(x, h₃)
 
     ∂2ϕ12  = ∂2ϕ(x, h₁, h₂)
     ∂3ϕ123 = ∂3ϕ(x, h₁, h₂, h₃)

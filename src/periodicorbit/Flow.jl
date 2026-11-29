@@ -124,6 +124,10 @@ evolve(fl::Flow, ::Val{:Full}, x, p, t; k...)            = fl.flowFull(x, p, t; 
 evolve(fl::Flow, ::Val{:SerialTimeSol}, x, p, t; k...)   = fl.flowSerial(x, p, t; k...)
 evolve(fl::Flow, ::Val{:SerialdFlow}, x, p, dx, t; k...) = fl.jvpSerial(x, p, dx, t; k...)
 
+# for normal forms
+dvector_field(fl::Flow, x, p, dx) = dF(fl.F, x, p, dx) # might fail if not AbstractBifurcationProblem
+d2vector_field(fl::Flow, x, p, h1, h2) = d2F(fl.F, x, p, h1, h2) # might fail if not AbstractBifurcationProblem
+
 R01(fl::Flow, x, pars, t, lens, p) = fl.R01(x, pars, t, lens, p)
 R11(fl::Flow, x, pars, dx, t, lens, p) = fl.R11(x, pars, dx, t, lens, p)
 

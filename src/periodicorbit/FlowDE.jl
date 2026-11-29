@@ -78,6 +78,12 @@ _apply_vector_field(prob::EnsembleProblem, o, x, p) = _apply_vector_field(prob.p
 @inline _isinplace(pb::ODEProblem) = isinplace_sciml(pb)
 @inline _isinplace(pb::EnsembleProblem) = isinplace_sciml(pb.prob)
 
+function _flow(x, pars, tm, pb::ODEProblem, alg; kwargs...)
+    _prob = SciMLBase.remake(pb; u0 = _recast_u0(pb, x), tspan = (zero(tm), tm), p = pars)
+    sol = SciMLBase.solve(_prob, alg; save_everystep = false, kwargs...)
+    return (t = sol.t[end], u = sol.u[end])
+end
+
 function vector_field(fl::FlowDE, x, pars)
     if _isinplace(fl.odeprob)
         out = similar(x)
@@ -88,11 +94,8 @@ function vector_field(fl::FlowDE, x, pars)
     end
 end
 
-function _flow(x, pars, tm, pb::ODEProblem, alg; kwargs...)
-    _prob = SciMLBase.remake(pb; u0 = x, tspan = (zero(tm), tm), p = pars)
-    sol = SciMLBase.solve(_prob, alg; save_everystep = false, kwargs...)
-    return (t = sol.t[end], u = sol.u[end])
-end
+dvector_field(fl::FlowDE, x, p, dx) = ForwardDiff.derivative(t -> vector_field(fl, x .+ t .* dx, p), 0) # TODO: improve this
+d2vector_field(fl::FlowDE, x, p, h1, h2) = ForwardDiff.derivative(t -> dvector_field(fl, x .+ t .* h2, p, h1), 0) # TODO: improve this
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # methods for the flow
 # this function takes into account a parameter passed to the vector field

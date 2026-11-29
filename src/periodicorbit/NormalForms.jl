@@ -1197,7 +1197,6 @@ function _make_prm_problem_from_coll(pbwrap, x0, pars, lens, optn;
 
     _nrm = norminf(Π(xₛ, pars).u - xₛ)
     verbose && _nrm > 1e-12 && @warn "[PRM collocation] residual = $_nrm"
-
     return (; Π, xₛ, dΠ, d1Π, d2Π, d3Π, d4Π, d5Π, JΠ, probΠ, period, coll, N)
 end
 

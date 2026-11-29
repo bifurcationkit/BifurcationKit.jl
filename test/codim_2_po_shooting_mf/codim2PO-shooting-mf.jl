@@ -19,8 +19,8 @@ end
 
 par_pop = ComponentArray( K = 1., r = 2π, a = 4π, b0 = 0.25, e = 1., d = 2π, ϵ = 0.2, )
 z0 = [0.1, 0.1, 1, 0]
-prob = BifurcationProblem(Pop!, z0, par_pop, (@optic _.b0); record_from_solution = (x, p) -> (x = x[1], y = x[2], u = x[3]))
-opts_br = ContinuationPar(p_min = 0., p_max = 20.0, ds = 0.002, dsmax = 0.01, n_inversion = 6, detect_bifurcation = 3, max_bisection_steps = 25, nev = 4)
+prob = ODEBifProblem(Pop!, z0, par_pop, (@optic _.b0); record_from_solution = (x, p) -> (x = x[1], y = x[2], u = x[3]))
+opts_br = ContinuationPar(p_min = 0., p_max = 20.0, ds = 0.002, dsmax = 0.01, n_inversion = 6, detect_bifurcation = 3)
 @reset opts_br.newton_options.verbose = true
 ################################################################################
 import OrdinaryDiffEq as ODE
@@ -34,10 +34,10 @@ prob_de = ODE.ODEProblem(Pop!, sol.u[end], (0, 5), par_pop, reltol = 1e-10, abst
 sol = ODE.solve(prob_de, Rodas5())
 ################################################################################
 argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
-        xtt = BK.get_periodic_orbit(BK.getprob(iter), x, BK.getparams(iter, state))
+        xtt = BK.get_periodic_orbit(iter, state)
         return (max = maximum(xtt[1,:]),
                 min = minimum(xtt[1,:]),
-                period = getperiod(BK.getprob(iter), x, BK.getparams(iter, state)))
+                period = getperiod(iter, state))
     end,)
 ################################################################################
 probsh, cish = generate_ci_problem( Shooting(M=3), deepcopy(prob), deepcopy(prob_de), deepcopy(sol), 2.; 
@@ -52,9 +52,10 @@ function flow(x0, prob0, tm, p = prob0.p)
     return sol[end]
 end
 
-my_R01(x, pars, tΣ, lens, p₀) = zero(x)
+my_R01(x, pars, tΣ, lens, p₀) = zero(x) # trivial function, not checked
 flowmap(z, p, tm) = ODE.solve(ODE.remake(prob_de; u0 = z, tspan = (0, tm), p = p), alg)[end]
 
+# this is bad but good enough for the test
 function vjp_flow_forwarddiff(fl, x, pars, dx, tm; kwargs...)
     Jf = ForwardDiff.jacobian(z -> BK.evolve(fl, z, pars, tm; kwargs...).u, x)
     return adjoint(Jf) * dx

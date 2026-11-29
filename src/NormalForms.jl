@@ -1494,6 +1494,7 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
     J = jacobian(prob, x0, parbif)
 
     # we use ---Maps to be able to call on complex valued arrays
+    R11m = LinearMap(  dx             -> R11(prob, x0, parbif, dx))
     R2 = BilinearMap( (dx1, dx2)      -> d2F(prob, x0, parbif, dx1, dx2) )
     R3 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3) )
 
@@ -1505,24 +1506,24 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
     Ψ001, cv, it = ls(ShiftedOperator(;J, a₁ = -1), -R001)
     ~cv && @debug "[NS Ψ001] Linear solver for J did not converge. it = $it"
 
-    # a = ⟨R11(ζ) + 2R20(ζ,Ψ001),ζ★⟩
-    av = R11(prob, x0, parbif, ζ)
+    # a = ⟨R11(ζ) + 2R20(ζ,Ψ001), ζ★⟩
+    av = R11m(ζ)
     av .+= 2 .* R2(ζ, Ψ001)
     a = LA.dot(ζ★, av) * cis(-ω)
     verbose && println("──▶ a  = ", a)
 
-    # (exp(2iω)−L)⋅Ψ200 = R20(ζ,ζ)
+    # (exp(2iω) − L)⋅Ψ200 = R20(ζ, ζ)
     R20 = R2(ζ, ζ)
     Ψ200, cv, it = ls(ShiftedOperator(;J, a₀ = cis(2ω), a₁ = -1), R20)
     ~cv && @debug "[NS Ψ200] Linear solver for J did not converge. it = $it"
     # @assert Ψ200 ≈ (exp(Complex(0, 2ω))*I - L) \ R20
 
-    # (I−L)⋅Ψ110 = 2R20(ζ,cζ)
+    # (I − L)⋅Ψ110 = 2R20(ζ, cζ)
     R20 = 2 .* R2(ζ, cζ)
     Ψ110, cv, it = ls(ShiftedOperator(;J, a₀ = -1), -R20)
     ~cv && @debug "[NS Ψ110] Linear solver for J did not converge. it = $it"
 
-    # b = ⟨2R20(ζ,Ψ110) + 2R20(cζ,Ψ200) + 3R30(ζ,ζ,cζ), ζ∗⟩)
+    # b = ⟨2R20(ζ, Ψ110) + 2R20(cζ, Ψ200) + 3R30(ζ, ζ, cζ), ζ∗⟩)
     bv = 2 .* R2(ζ, Ψ110) .+ 2 .* R2(cζ, Ψ200) .+ 3 .* R3(ζ, ζ, cζ)
     b = LA.dot(ζ★, bv) * cis(-ω) / 2
     b /= 6
@@ -1537,7 +1538,7 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
     else
         pt.type = :Singular
     end
-    verbose && printstyled(color = :red,"──▶ Neimark-Sacker bifurcation point is: ", pt.type, "\n")
+    verbose && printstyled(color = :red, "──▶ Neimark-Sacker bifurcation point is: ", pt.type, "\n")
     return pt
 end
 
