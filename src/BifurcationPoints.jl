@@ -165,7 +165,15 @@ for (op, opt) in ((:BranchPoint, AbstractSimpleBranchPoint),
                   (:Bautin, AbstractBifurcationPointCodim2),
                   (:ZeroHopf, AbstractBifurcationPointCodim2),
                   (:HopfHopf, AbstractBifurcationPointCodim2),
-                  (:BogdanovTakens, AbstractBifurcationPoint)
+                  (:BogdanovTakens, AbstractBifurcationPoint),
+                  (:R1, AbstractBifurcationPointCodim2),
+                  (:R2, AbstractBifurcationPointCodim2),
+                  (:R3, AbstractBifurcationPointCodim2),
+                  (:R4, AbstractBifurcationPointCodim2),
+                  (:GPD, AbstractBifurcationPointCodim2),
+                  (:FoldPD, AbstractBifurcationPointCodim2),
+                  (:FoldNS, AbstractBifurcationPointCodim2),
+                  (:PDNS, AbstractBifurcationPointCodim2)
                   )
     @eval begin
         """

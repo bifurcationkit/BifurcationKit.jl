@@ -11,7 +11,7 @@ function get_normal_form(prob::AbstractBifurcationProblem,
                         k...
                     )
     bifpt = br.specialpoint[id_bif]
-    if (bifpt.type in (:endpoint,)) || ~(bifpt.type in (:cusp, :R1, :R2, :R3, :R4, :gpd, :ch))
+    if (bifpt.type in (:endpoint,)) || ~(bifpt.type in (:cusp, :R1, :R2, :R3, :R4, :gpd, :ch, :foldNS, :foldpd, :foldFlip, :pdNS, :nsns))
         error("Normal form for $(bifpt.type) not implemented")
     end
 
@@ -36,18 +36,18 @@ function get_normal_form(prob::AbstractBifurcationProblem,
     error("Normal form for $(bifpt.type) not yet implemented.")
 end
 
-for op in (:CuspPO, :R1, :R2, :R3, :R4, :GPD, :FoldNS, :FoldPD, :ChencinerPO)
+for (op, nfop) in ((:CuspPO, :CuspPO), (:R1PO, :R1), (:R2PO, :R2), (:R3PO, :R3), (:R4PO, :R4), (:GPDPO, :GPD), (:FoldNSPO, :FoldNS), (:FoldPDPO, :FoldPD), (:PDNSPO, :PDNS), (:NSNSPO, :NSNS), (:ChencinerPO, :ChencinerPO))
     @eval begin
-        function $(Symbol(op, :_normal_form))(𝐏𝐛::AbstractMABifurcationProblem, 
+        function $(Symbol(nfop, :_normal_form))(𝐏𝐛::AbstractMABifurcationProblem, 
                                 br, ind_bif;
                                 kwargs_nf...)
             𝐌𝐚 = get_formulation(𝐏𝐛)
             powrap = get_wrap_po(𝐌𝐚)
             (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
             restore_problem!(powrap, saved, parbif)
-            # po = get_periodic_orbit(powrap, x0, parbif)
             period = getperiod(powrap, x0, parbif)
             $op(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
         end
     end
+end
 end

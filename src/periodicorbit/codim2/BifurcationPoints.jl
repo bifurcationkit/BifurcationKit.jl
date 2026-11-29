@@ -1,6 +1,6 @@
 abstract type AbstractCodim2BifurcationPointOfPO <: AbstractBifurcationPoint end
 
-for op in (:CuspPO, :R1, :R2, :R3, :R4, :GPD, :FoldNS, :FoldPD, :ChencinerPO)
+for op in (:CuspPO, :R1PO, :R2PO, :R3PO, :R4PO, :GPDPO, :FoldNSPO, :FoldPDPO, :PDNSPO, :NSNSPO, :ChencinerPO)
     @eval begin
         """
         $(TYPEDEF)
@@ -46,12 +46,16 @@ function Base.show(io::IO, bp::AbstractCodim2BifurcationPointOfPO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    if type == :GPD
+    if type == :GPDPO
         type = "Generalized Period-doubling"
-    elseif type == :FoldNS
+    elseif type == :FoldNSPO
         type = "Fold-Neimark-Sacker"
-    elseif type == :FoldPD
+    elseif type == :FoldPDPO
         type = "Fold-Period-doubling"
+    elseif type == :PDNSPO
+        type = "Period-doubling / Neimark-Sacker"
+    elseif type == :NSNSPO
+        type = "Double Neimark-Sacker"
     elseif type == :CuspPO
         type = "Cusp"
     end

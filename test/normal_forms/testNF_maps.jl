@@ -124,3 +124,174 @@ let
         BK.type(nf)
     end
 end
+####################################################################################################
+# case of the resonance 1:1
+let
+    Fr1(u, p) = [u[1] + u[2], p.s * u[1]^2 + p.t * u[1] * u[2] + u[2]]
+    for pars in ((s = 1.0, t = 1.0), (s = 1.0, t = 3.0))
+        prob = BK.BifurcationProblem(Fr1, zeros(2), pars, (@optic _.s))
+        J = BK.jacobian(prob, zeros(2), pars)
+        r1 = BK.R1_normal_form(prob, zeros(2), pars, J)
+        @test r1 isa BK.R1
+        @test r1.nf.a ≈ pars.s
+        @test r1.nf.b ≈ pars.t
+        r1low = BK.R1_normal_form(prob, zeros(2), pars, [1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0])
+        @test r1low.nf.a ≈ pars.s
+        @test r1low.nf.b ≈ pars.t
+    end
+end
+####################################################################################################
+# case of the resonance 1:2
+let
+
+    Fr2(u, p) = [-u[1] + u[2], p.c * u[1]^3 + p.d * u[1]^2 * u[2] - u[2]]
+    pars = (c = 1.0, d = 2.0)
+    prob = BK.BifurcationProblem(Fr2, zeros(2), pars, (@optic _.c))
+    J = BK.jacobian(prob, zeros(2), pars)
+    r2 = BK.R2_normal_form(prob, zeros(2), pars, J, DefaultLS())
+    @test r2 isa BK.R2
+    @test r2.nf.c ≈ 4 * pars.c
+    @test r2.nf.d ≈ -2 * pars.d - 6 * pars.c
+    r2low = BK.R2_normal_form(prob, zeros(2), pars, J, [1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0], DefaultLS())
+    @test r2low.nf.c ≈ 4 * pars.c
+    @test r2low.nf.d ≈ -2 * pars.d - 6 * pars.c
+end
+####################################################################################################
+# case of the resonance 1:3
+let
+    Fr3(u, p) = begin
+        z = complex(u[1], u[2])
+        λ = exp(2im * π / 3)
+        dz = λ * z + p.b * conj(z)^2 + p.c * z * abs2(z)
+        [real(dz), imag(dz)]
+    end
+    pars = (b = 1.0 + 0im, c = 2.0 + 0im)
+    prob = BK.BifurcationProblem(Fr3, zeros(2), pars, (@optic _.b))
+    x0 = zeros(2)
+    J = BK.jacobian(prob, x0, pars)
+    r3 = BK.R3_normal_form(prob, x0, pars, J, DefaultLS())
+    @test r3 isa BK.R3
+end
+####################################################################################################
+# case of the resonance 1:4
+let
+    Fr4(u, p) = begin
+        z = complex(u[1], u[2])
+        dz = im * z + p.C1 * z * abs2(z) + p.D1 * conj(z)^3
+        [real(dz), imag(dz)]
+    end
+    pars = (C1 = 2.0 + 0im, D1 = 1.0 + 0im)
+    prob = BK.BifurcationProblem(Fr4, zeros(2), pars, (@optic _.C1))
+    x0 = zeros(2)
+    J = BK.jacobian(prob, x0, pars)
+    r4 = BK.R4_normal_form(prob, x0, pars, J, DefaultLS())
+    @test r4 isa BK.R4
+    @test r4.nf.c ≈ 4 atol = 1e-12
+    @test r4.nf.d ≈ 2 atol = 1e-12
+end
+####################################################################################################
+# case of the generalized period doubling (GPD)
+let
+    Fgpd(u, p) = [-u[1] + p.c3 * u[1]^3 + p.c5 * u[1]^5]
+    pars = (c3 = 1.0, c5 = 3.0)
+    for jettype in (BK.AutoDiff(), BK.FiniteDifferences())
+        prob = BK.BifurcationProblem(Fgpd, zeros(1), pars, (@optic _.c3); R01 = jettype, R40 = jettype, R50 = jettype)
+        J = BK.jacobian(prob, zeros(1), pars)
+        gpd = BK.GPD_normal_form(prob, zeros(1), pars, J, DefaultLS())
+        @test gpd isa BK.GPD
+        @test gpd.nf.b ≈ pars.c3
+        @test gpd.nf.c ≈ pars.c5
+    end
+    R40_ex(x, p, dx1, dx2, dx3, dx4) = [120 * p.c5 * x[1] * dx1[1] * dx2[1] * dx3[1] * dx4[1]]
+    R50_ex(x, p, dx1, dx2, dx3, dx4, dx5) = [120 * p.c5 * dx1[1] * dx2[1] * dx3[1] * dx4[1] * dx5[1]]
+    prob = BK.BifurcationProblem(Fgpd, zeros(1), pars, (@optic _.c3); R40 = R40_ex, R50 = R50_ex)
+    J = BK.jacobian(prob, zeros(1), pars)
+    gpd = BK.GPD_normal_form(prob, zeros(1), pars, J, DefaultLS())
+    @test gpd.nf.b ≈ pars.c3
+    @test gpd.nf.c ≈ pars.c5
+
+    # generic 2D map with all orders of nonlinearities, cross-checked with the reference formulas
+    Fgpd2(u, p) = [
+        -u[1] + p.a2 * u[1]^2 + p.a3 * u[1]^3 + p.a4 * u[1]^4 + p.a5 * u[1]^5 + p.b2 * u[1] * u[2],
+        p.mu * u[2] + p.c2 * u[1]^2,
+    ]
+    pars2 = (a2 = 0.3, a3 = -0.5, a4 = 0.7, a5 = 1.3, b2 = -0.2, mu = 0.5, c2 = 0.4)
+    prob2 = BK.BifurcationProblem(Fgpd2, zeros(2), pars2, (@optic _.a2))
+    x0 = zeros(2)
+    J2 = BK.jacobian(prob2, x0, pars2)
+    q = [1.0, 0.0]
+    nf2 = BK.GPD_normal_form(prob2, x0, pars2, J2, q, q, DefaultLS())
+    @test nf2 isa BK.GPD
+    @test nf2.nf.b ≈ -0.57 atol = 1e-10
+    @test nf2.nf.c ≈ 1.827175 atol = 1e-10
+end
+####################################################################################################
+# case of the fold-flip (LPPD)
+let
+    Fr1(u, p) = [u[1] + p.a / 2 * u[1]^2 + p.b / 2 * u[2]^2 + p.c / 6 * u[1]^3 + p.d / 2 * u[1] * u[2]^2,
+                 -u[2] + p.e * u[1] * u[2]]
+    pars = (a = 1.0, b = 2.0, c = 3.0, d = 4.0, e = 5.0)
+    prob = BK.BifurcationProblem(Fr1, zeros(2), pars, (@optic _.a))
+    J = BK.jacobian(prob, zeros(2), pars)
+    ff = BK.FoldFlip_normal_form(prob, zeros(2), pars, J)
+    @test ff isa BK.FoldPD
+    @test ff.nf.a0 ≈ pars.a / (2 * pars.e)
+    @test ff.nf.b0 ≈ pars.b * pars.e / 2
+    @test ff.nf.c0 ≈ pars.c / (6 * pars.e^2)
+    @test ff.nf.d0 ≈ pars.d / 2
+    fflow = BK.FoldFlip_normal_form(prob, zeros(2), pars, J, [1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0])
+    @test fflow.nf.a0 ≈ ff.nf.a0
+    @test fflow.nf.b0 ≈ ff.nf.b0
+    @test fflow.nf.c0 ≈ ff.nf.c0
+    @test fflow.nf.d0 ≈ ff.nf.d0
+end
+####################################################################################################
+# case of the fold-Neimark-Sacker (LPNS)
+let
+    θ = 0.7
+    Fr2(u, p) = [u[1] + p.a / 2 * u[1]^2 + p.b / 2 * (u[2]^2 + u[3]^2) + p.c / 6 * u[1]^3 + p.d / 2 * u[1] * (u[2]^2 + u[3]^2),
+                 cos(θ) * u[2] - sin(θ) * u[3] + p.g * u[1] * u[2],
+                 sin(θ) * u[2] + cos(θ) * u[3] + p.g * u[1] * u[3]]
+    pars = (a = 1.0, b = 2.0, c = 3.0, d = 4.0, g = 0.5)
+    prob = BK.BifurcationProblem(Fr2, zeros(3), pars, (@optic _.a))
+    J = BK.jacobian(prob, zeros(3), pars)
+    fn = BK.FoldNS_normal_form(prob, zeros(3), pars, J, DefaultLS())
+    @test fn isa BK.FoldNS
+    @test fn.nf.s ≈ sign(pars.a * pars.b)
+    @test fn.nf.a ≈ 2 * pars.g / pars.a
+    @test fn.nf.b ≈ 2 * pars.g * pars.d / (pars.b * pars.a^2)
+    @test fn.nf.c ≈ 2 * pars.c / (3 * pars.a^2)
+    ζ1 = [1.0, 0.0, 0.0]
+    ζ = [0.0, im / sqrt(2), 1 / sqrt(2)]
+    fnlow = BK.FoldNS_normal_form(prob, zeros(3), pars, J, 2 .* ζ1, ζ1 ./ 2, 3 .* ζ, ζ ./ 3, DefaultLS())
+    @test fnlow.nf.s ≈ fn.nf.s
+    @test fnlow.nf.a ≈ fn.nf.a
+    @test fnlow.nf.b ≈ fn.nf.b
+    @test fnlow.nf.c ≈ fn.nf.c
+end
+####################################################################################################
+# case of the period-doubling / Neimark-Sacker (PDNS)
+let
+    θ = 0.7
+    Fr3(u, p) = [-u[1] + p.a / 6 * u[1]^3 + p.b / 2 * u[1] * (u[2]^2 + u[3]^2),
+                 cos(θ) * u[2] - sin(θ) * u[3] + p.g * u[1]^2 * u[2] + p.h * u[2] * (u[2]^2 + u[3]^2),
+                 sin(θ) * u[2] + cos(θ) * u[3] + p.g * u[1]^2 * u[3] + p.h * u[3] * (u[2]^2 + u[3]^2)]
+    pars = (a = 1.0, b = 2.0, g = 0.5, h = 0.25)
+    prob = BK.BifurcationProblem(Fr3, zeros(3), pars, (@optic _.a))
+    J = BK.jacobian(prob, zeros(3), pars)
+    pdns = BK.PDNS_normal_form(prob, zeros(3), pars, J, DefaultLS())
+    @test pdns isa BK.PDNS
+    # analytic values
+    @test pdns.nf.a ≈ -pars.a / 6
+    @test pdns.nf.b ≈ -pars.b
+    @test pdns.nf.c ≈ pars.g * cos(θ)
+    @test pdns.nf.d ≈ 2 * pars.h * cos(θ)
+    # low level version with the normalized critical eigenvectors
+    ζ1 = [1.0, 0.0, 0.0]
+    ζ = [0.0, im / sqrt(2), 1 / sqrt(2)]
+    pdnslow = BK.PDNS_normal_form(prob, zeros(3), pars, J, ζ1, ζ1, ζ, ζ, DefaultLS())
+    @test pdnslow.nf.a ≈ pdns.nf.a
+    @test pdnslow.nf.b ≈ pdns.nf.b
+    @test pdnslow.nf.c ≈ pdns.nf.c
+    @test pdnslow.nf.d ≈ pdns.nf.d
+end

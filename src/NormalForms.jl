@@ -1684,3 +1684,492 @@ function get_normal_form1d_maps(prob::AbstractBifurcationProblem,
         return Fold(bp_args...)
     end
 end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the strong resonance 1:1 of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has a double (defective) eigenvalue 1.
+
+The normal form reads
+
+ξ → ξ + η,  η → η + β⋅ξ + a⋅ξ² + b⋅ξ⋅η
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+
+# Optional arguments
+- `verbose` bool to print information
+"""
+function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false)
+    ζ0, ζ1, ζ★0, ζ★1 = _get_generalized_eigenvectors(J, one(VI.scalartype(x0)))
+    return R1_normal_form(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose)
+end
+
+function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose = false)
+    abs(VI.inner(ζ★0, ζ0)) > 1e-8 && @warn "⟨ζ★0, ζ0⟩ = $(VI.inner(ζ★0, ζ0)) is not close to 0, the eigenvectors do not form a Jordan chain basis."
+    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    h20 = R2(ζ0, ζ0)
+    h11 = R2(ζ0, ζ1)
+    a = VI.inner(ζ★0, h20) / 2
+    b = VI.inner(ζ★0, h11) + VI.inner(ζ★1, h20)
+    verbose && println("──▶ Normal form:  x → x + y,  y → y + β⋅x + a⋅x² + b⋅x⋅y")
+    verbose && println("──▶ a  = ", a, "\n──▶ b  = ", b)
+    return R1(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; a, b), type = :R1)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the strong resonance 1:2 of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has a double (defective) eigenvalue -1.
+
+The normal form reads
+
+ξ → -ξ + η,  η → -η + c⋅ξ³ + d⋅ξ²⋅η.
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+"""
+function R2_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
+    ζ0, ζ1, ζ★0, ζ★1 = _get_generalized_eigenvectors(J, -one(VI.scalartype(x0)))
+    return R2_normal_form(prob, x0, parbif, J, ζ0, ζ1, ζ★0, ζ★1, ls; verbose)
+end
+
+function R2_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ0, ζ1, ζ★0, ζ★1, ls::AbstractLinearSolver; verbose = false)
+    abs(VI.inner(ζ★0, ζ0)) > 1e-8 && @warn "⟨ζ★0, ζ0⟩ = $(VI.inner(ζ★0, ζ0)) is not close to 0, the eigenvectors do not form a Jordan chain basis"
+    R20 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    R30 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3))
+    so = ShiftedOperator(;J, a₀ = 1, a₁ = -1) # (I - A)
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    # h20 = (I-A)⁻¹B(q0,q0)
+    h20, cv, it = ls(so, R20(ζ0, ζ0))
+    ~cv && @debug "[R2 h20] Linear solver for J did not converge. it = $it"
+    # h11 = (I-A)⁻¹(B(q0,q1)+h20)
+    h11, cv, it = ls(so, R20(ζ0, ζ1) .+ h20)
+    ~cv && @debug "[R2 h11] Linear solver for J did not converge. it = $it"
+
+    # h30 = C(q0,q0,q0)+3B(q0,h20)
+    h30 = R30(ζ0, ζ0, ζ0) .+ 3 .* R20(ζ0, h20)
+    # h21 = C(q0,q0,q1)+B(q1,h20)+2B(q0,h11)
+    h21 = R30(ζ0, ζ0, ζ1) .+ R20(ζ1, h20) .+ 2 .* R20(ζ0, h11)
+
+    c = VI.inner(ζ★0, h30) / 6
+    d = (VI.inner(ζ★0, h21) + VI.inner(ζ★1, h30)) / 2
+    verbose && println("──▶ Normal form:  x → -x + y,  y → -y + c⋅x³ + d⋅x²⋅y")
+    verbose && println("──▶ c = ", c)
+    verbose && println("──▶ d = ", d)
+    return R2(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; c = 4c, d = -2d - 6c), type = :R2)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the strong resonance 1:3 of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has the complex eigenvalue `exp(2iπ/3)`.
+
+The normal form reads
+
+ξ → exp(2iπ/3)⋅ξ + b⋅ξ̄² + c⋅ξ|ξ|²
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver, used to solve a bordered system with the singular jacobian
+"""
+function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    ζ, ζ★ = _get_target_eigenvectors_map(J, exp(im * convert(VI.scalartype(x0), 2π / 3)))
+    return R3_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
+end
+
+function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ★, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    cζ = conj.(ζ)
+    R20 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    R30 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3))
+    so = ShiftedOperator(;J, a₀ = 1, a₁ = -1) # (I - A)
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    μ = VI.inner(ζ★, apply(J, ζ))
+    # h02 = B(conj(q),conj(q))
+    h02 = R20(cζ, cζ)
+    b = VI.inner(ζ★, h02) / 2
+    # h02 = [A-μI q; pᵀ 0]⁻¹[2bq - B(q̄,q̄); 0]
+    h02, _, cv, it = bls(ShiftedOperator(;J, a₀ = -μ, a₁ = 1), ζ, ζ★, zero(μ), 2b .* ζ .- h02, zero(μ))
+    ~cv && @debug "[R3 h02] Bordered linear solver did not converge. it = $it"
+    # h11 = (I-A)⁻¹B(q,q̄)
+    h11, cv, it = ls(so, R20(ζ, cζ))
+    ~cv && @debug "[R3 h11] Linear solver for J did not converge. it = $it"
+    # h21 = C(q,q,q̄)+B(q̄,conj(h02))+2B(q,h11)
+    h21 = R30(ζ, ζ, cζ) .+ R20(cζ, conj.(h02)) .+ 2 .* R20(ζ, h11)
+    c = VI.inner(ζ★, h21) / 2
+    verbose && println("──▶ Normal form:  x → exp(2iπ/3)⋅x + b⋅x̄² + c⋅x|x|²")
+    verbose && println("──▶ b = ", b)
+    verbose && println("──▶ c = ", c)
+    return R3(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; b, c), type = :R3)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the strong resonance 1:4 of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has the complex eigenvalue `exp(iπ/2)`.
+
+The normal form reads
+
+ξ → i⋅ξ + c⋅ξ|ξ|² + d⋅ξ̄³
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+"""
+function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
+    ζ, ζ★ = _get_target_eigenvectors_map(J, im)
+    return R4_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose)
+end
+
+function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ★, ls::AbstractLinearSolver; verbose = false)
+    cζ = conj(ζ)
+    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    R3 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3))
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    # h20 = -(A+I)⁻¹B(q,q)
+    h20, cv, it = ls(ShiftedOperator(;J, a₀ = 1, a₁ = 1), -R2(ζ, ζ))
+    ~cv && @debug "[R4 h20] Linear solver for J did not converge. it = $it"
+    # h11 = (I-A)⁻¹B(q,q̄)
+    h11, cv, it = ls(ShiftedOperator(;J, a₀ = 1, a₁ = -1), R2(ζ, cζ))
+    ~cv && @debug "[R4 h11] Linear solver for J did not converge. it = $it"
+    # h21 = C(q,q,q̄)+B(q̄,h20)+2B(q,h11)
+    h21 = R3(ζ, ζ, cζ) .+ R2(cζ, h20) .+ 2 .* R2(ζ, h11)
+    # h03 = C(q̄,q̄,q̄)+3B(q̄,conj(h20))
+    h03 = R3(cζ, cζ, cζ) .+ 3 .* R2(cζ, conj.(h20))
+    c = VI.inner(ζ★, h21) / 2
+    d = VI.inner(ζ★, h03) / 6
+    verbose && println("──▶ Normal form:  x → i⋅x + c⋅x|x|² + d⋅x̄³")
+    verbose && println("──▶ c = ", c)
+    verbose && println("──▶ d = ", d)
+    return R4(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; c, d), type = :R4)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficient for the generalized period doubling (GPD) of a
+map. The `AbstractBifurcationProblem` must
+represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at the bifurcation point
+`(x0, parbif)` and has a simple eigenvalue -1.
+
+The normal form reads
+
+ξ → -ξ + b⋅ξ³ + c⋅ξ⁵
+
+where `b` is the standard period doubling coefficient and `c` is the coefficient
+of the degenerate (generalized) period doubling normal form. At a GPD point, one has
+`b ≈ 0`.
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver, used to solve a bordered system with the singular jacobian
+"""
+function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    ζ, ζ★ = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+    ζ = real(ζ); ζ★ = real(ζ★)
+    return GPD_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
+end
+
+function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ★, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    R2(dx1, dx2) = d2F(prob, x0, parbif, dx1, dx2)
+    R3(dx1, dx2, dx3) = d3F(prob, x0, parbif, dx1, dx2, dx3)
+    R4(dx1, dx2, dx3, dx4) = R40(prob, x0, parbif, dx1, dx2, dx3, dx4)
+    R5(dx1, dx2, dx3, dx4, dx5) = R50(prob, x0, parbif, dx1, dx2, dx3, dx4, dx5)
+    so = ShiftedOperator(;J, a₀ = 1, a₁ = -1) # (I - A)
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    # h2 = (I-A)⁻¹B(q,q)
+    h2, cv, it = ls(so, R2(ζ, ζ))
+    ~cv && @debug "[GPD h2] Linear solver for J did not converge. it = $it"
+
+    # third order terms: b3v = C(q,q,q)+3B(q,h2)
+    b3v = R3(ζ, ζ, ζ) .+ 3 .* R2(ζ, h2)
+    b = VI.inner(ζ★, b3v) / 6
+    # h3 = [A+I q; pᵀ 0]⁻¹[6bq - b3v; 0]
+    h3, _, cv, it = bls(ShiftedOperator(;J, a₀ = 1, a₁ = 1), ζ, ζ★, 0, 6b .* ζ .- b3v, 0)
+    ~cv && @debug "[GPD h3] Bordered linear solver did not converge. it = $it"
+
+    # fourth order terms: h4v = D(q,q,q,q)+6C(q,q,h2)+4B(q,h3)+3B(h2,h2)
+    h4v = R4(ζ, ζ, ζ, ζ) .+ 6 .* R3(ζ, ζ, h2) .+ 4 .* R2(ζ, h3) .+ 3 .* R2(h2, h2)
+    # h4 = (I-A)⁻¹h4v
+    h4, cv, it = ls(so, h4v)
+    ~cv && @debug "[GPD h4] Linear solver for J did not converge. it = $it"
+
+    # fifth order terms
+    c5v = R5(ζ, ζ, ζ, ζ, ζ) .+ 10 .* R4(ζ, ζ, ζ, h2) .+ 15 .* R3(h2, h2, ζ) .+ 10 .* R3(ζ, ζ, h3) .+ 10 .* R2(h2, h3) .+ 5 .* R2(ζ, h4)
+    c = VI.inner(ζ★, c5v) / 120
+    verbose && println("──▶ Normal form:  x → -x + b⋅x³ + c⋅x⁵")
+    verbose && println("──▶ b = ", b)
+    verbose && println("──▶ c = ", c)
+    return GPD(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; b, c), type = :GPD)
+end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the fold-flip (FoldFlip, also called
+fold-period-doubling, LPPD) bifurcation of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has the simple eigenvalues `1` and `-1`.
+
+The normal form reads
+
+x → μ₁ + (1+μ₂)⋅x + a/2⋅x² + b/2⋅y² + c/6⋅x³ + d/2⋅x⋅y²,
+y → -y + x⋅y.
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+
+# Optional arguments
+- `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver
+"""
+function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS())
+    ζ0, ζ★0 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)))
+    ζ0 = real.(ζ0); ζ★0 = real.(ζ★0)
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+    ζ1 = real.(ζ1); ζ★1 = real.(ζ★1)
+    return FoldFlip_normal_form(prob, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose, bls)
+end
+
+function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose = false, bls = MatrixBLS())
+    𝒯 = VI.scalartype(ζ0)
+    R2(dx1, dx2) = d2F(prob, x0, parbif, dx1, dx2)
+    R3(dx1, dx2, dx3) = d3F(prob, x0, parbif, dx1, dx2, dx3)
+
+    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
+    # second order terms
+    r20 = R2(ζ0, ζ0)
+    r11 = R2(ζ0, ζ1)
+    r02 = R2(ζ1, ζ1)
+    a1 = VI.inner(ζ★0, r20)
+    e1 = VI.inner(ζ★1, r11)
+    b1 = VI.inner(ζ★0, r02)
+
+    # h20 = [I-A q0; p0ᵀ 0]⁻¹[a1⋅q0 - r20; 0]
+    h20, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = -one(𝒯)), ζ0, ζ★0, zero(𝒯), a1 .* ζ0 .- r20, zero(𝒯))
+    ~cv && @debug "[FoldFlip h20] Bordered linear solver did not converge. it = $it"
+    # h11 = [I+A q1; p1ᵀ 0]⁻¹[e1⋅q1 - r11; 0]
+    h11, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = one(𝒯)), ζ1, ζ★1, zero(𝒯), e1 .* ζ1 .- r11, zero(𝒯))
+    ~cv && @debug "[FoldFlip h11] Bordered linear solver did not converge. it = $it"
+    # h02 = [I-A q0; p0ᵀ 0]⁻¹[b1⋅q0 - r02; 0]
+    h02, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = -one(𝒯)), ζ0, ζ★0, zero(𝒯), b1 .* ζ0 .- r02, zero(𝒯))
+    ~cv && @debug "[FoldFlip h02] Bordered linear solver did not converge. it = $it"
+
+    # third order coefficients
+    c1 = VI.inner(ζ★0, R3(ζ0, ζ0, ζ0) .+ 3 .* R2(ζ0, h20))
+    c2 = VI.inner(ζ★0, R3(ζ0, ζ1, ζ1) .+ R2(ζ0, h02) .+ 2 .* R2(ζ1, h11))
+    c3 = VI.inner(ζ★1, R3(ζ0, ζ0, ζ1) .+ R2(ζ1, h20) .+ 2 .* R2(ζ0, h11))
+    c4 = VI.inner(ζ★1, R3(ζ1, ζ1, ζ1) .+ 3 .* R2(ζ1, h02))
+
+    a0 = a1 / e1 / 2
+    b0 = b1 * e1 / 2
+    c0 = c1 / e1^2 / 6
+    d0 = c2 / 2 + (b1 * c3 - c4 * (a1 + e1) / 3) / e1
+
+    verbose && println("──▶ Normal form:  x → μ₁ + (1+μ₂)⋅x + a/2⋅x² + b/2⋅y² + c/6⋅x³ + d/2⋅x⋅y²,  y → -y + x⋅y")
+    verbose && println("──▶ (a, b, c, d) = ", (a0, b0, c0, d0))
+    return FoldPD(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; a0, b0, c0, d0), type = :FoldPD)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the fold-Neimark-Sacker (FoldNS, also called
+LPNS) bifurcation of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has the simple eigenvalue `1` and the pair of
+complex conjugate eigenvalues `exp(±iθ)` on the unit circle.
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver
+"""
+function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)))
+    ζ1 = real(ζ1); ζ★1 = real(ζ★1)
+    ζ, ζ★ = _get_ns_eigenvectors_map(J)
+    return FoldNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose, bls)
+end
+
+function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
+    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    R3 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3))
+
+    μ = VI.inner(ζ★, apply(J, ζ))
+
+    # Kuznetsov, Yu.A. & Meijer, H.G.E. [2006], ‘Remarks on interacting Neimark-Sacker bifurcations’, J. Difference Equ. Appl. 12, 1009–1035.
+    # second order terms
+    cζ = conj(ζ)
+    b11 = R2(ζ1, ζ1)
+    f200 = VI.inner(ζ★1, b11) / 2
+
+    b10 = R2(ζ1, ζ)
+    g110 = VI.inner(ζ★, b10)
+
+    b0c0 = R2(ζ, cζ)
+    f011 = VI.inner(ζ★1, b0c0)
+
+    b00 = R2(ζ, ζ)
+
+    # h200 = [A-I q1; p1ᵀ 0]⁻¹[2f200⋅q1 - b11; 0]
+    h200, _, cv, it = bls(ShiftedOperator(;J, a₀ = 1, a₁ = -1), ζ1, ζ★1, zero(μ), 2 .* f200 .* ζ1 .- b11, zero(μ))
+    ~cv && @debug "[FoldNS h200] Bordered linear solver did not converge. it = $it"
+    # h011 = [A-I q1; p1ᵀ 0]⁻¹[f011⋅q1 - b0c0; 0]
+    h011, _, cv, it = bls(ShiftedOperator(;J, a₀ = 1, a₁ = -1), ζ1, ζ★1, zero(μ), f011 .* ζ1 .- b0c0, zero(μ))
+    ~cv && @debug "[FoldNS h011] Bordered linear solver did not converge. it = $it"
+    # h110 = [A-μ⋅I q2; p2ᵀ 0]⁻¹[g110⋅q2 - b10; 0]
+    h110, _, cv, it = bls(ShiftedOperator(;J, a₀ = -μ, a₁ = 1), ζ, ζ★, zero(μ), g110 .* ζ .- b10, zero(μ))
+    ~cv && @debug "[FoldNS h110] Bordered linear solver did not converge. it = $it"
+    # h020 = (μ²⋅I-A)b00
+    h020, cv, it = ls(ShiftedOperator(;J, a₀ = μ^2, a₁ = -1), b00)
+    ~cv && @debug "[FoldNS h020] Linear solver for J did not converge. it = $it"
+
+    # third order terms
+    f300v = R3(ζ1, ζ1, ζ1) .+ 3 .* R2(ζ1, h200)
+    f300 = VI.inner(ζ★1, f300v) / 6
+
+    f111v = R3(ζ1, ζ, cζ) .+ 2 .* real(R2(h110, cζ)) .+ R2(ζ1, h011)
+    f111 = VI.inner(ζ★1, f111v)
+
+    g210v = R3(ζ1, ζ1, ζ) .+ 2 .* R2(ζ1, h110) .+ R2(ζ, h200)
+    g210 = VI.inner(ζ★, g210v) / 2
+
+    g021v = R3(ζ, ζ, cζ) .+ 2 .* R2(cζ, h020) .+ R2(ζ, h011)
+    g021 = VI.inner(ζ★, g021v) / 2
+
+    s = sign(f200 * f011)
+    a = g110 / f200
+    b = (f011 * g210 + g110 * (f111 / 2 + real(conj(μ) * g021)) - f200 * g021) / (f011 * f200^2)
+    c = f300 / f200^2
+
+    verbose && println("──▶ Normal form:  x → x + β₁ + a⋅x² + b⋅|z|² + c⋅x³,  z → eⁱᶿ⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)")
+    verbose && println("──▶ (s, a, b, c) = ", (s, a, b, c))
+    return FoldNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; s, a, b, c), type = :FoldNS)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the period-doubling / Neimark-Sacker (PDNS)
+bifurcation of a map.
+The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
+the bifurcation point `(x0, parbif)` and has the simple eigenvalue `-1` and the pair of
+complex conjugate eigenvalues `exp(±iθ)` on the unit circle.
+
+The reduced amplitude map reads
+
+x → -x + a⋅x³ + b⋅x⋅|z|²,
+z → eⁱᶿ⋅z + c⋅x²⋅z + d⋅z⋅|z|²,
+
+# Arguments
+- `prob::AbstractBifurcationProblem` bifurcation problem (the map)
+- `x0` fixed point at the bifurcation
+- `parbif` parameters at the bifurcation
+- `J` jacobian of the map at `(x0, parbif)`
+- `ls` linear solver
+
+# Optional arguments
+- `verbose` bool to print information
+"""
+function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+    ζ1 = real(ζ1); ζ★1 = real(ζ★1)
+    ζ, ζ★ = _get_ns_eigenvectors_map(J)
+    return PDNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose)
+end
+
+function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls::AbstractLinearSolver; verbose = false)
+    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    R3 = TrilinearMap((dx1, dx2, dx3) -> d3F(prob, x0, parbif, dx1, dx2, dx3))
+
+    μ = VI.inner(ζ★, apply(J, ζ))
+    cζ = conj(ζ)
+
+    # Kuznetsov, Yu.A. & Meijer, H.G.E. [2006], ‘Remarks on interacting Neimark-Sacker bifurcations’, J. Difference Equ. Appl. 12, 1009–1035.
+    # second order vectors
+    h200, cv, it = ls(ShiftedOperator(;J, a₀ = 1, a₁ = -1), R2(ζ1, ζ1))          # (I-A)⁻¹B(q1,q1)
+    ~cv && @debug "[PDNS h200] Linear solver for J did not converge. it = $it"
+    h011, cv, it = ls(ShiftedOperator(;J, a₀ = 1, a₁ = -1), R2(ζ, cζ))     # (I-A)⁻¹B(q2,q̄2)
+    ~cv && @debug "[PDNS h011] Linear solver for J did not converge. it = $it"
+    h020, cv, it = ls(ShiftedOperator(;J, a₀ = μ^2, a₁ = -1), R2(ζ, ζ))         # (μ²⋅I-A)⁻¹B(q2,q2)
+    ~cv && @debug "[PDNS h020] Linear solver for J did not converge. it = $it"
+    h110, cv, it = ls(ShiftedOperator(;J, a₀ = μ, a₁ = 1), .-R2(ζ1, ζ))         # -(μ⋅I+A)⁻¹B(q1,q2)
+    ~cv && @debug "[PDNS h110] Linear solver for J did not converge. it = $it"
+
+    # third order vectors
+    f300v = R3(ζ1, ζ1, ζ1) .+ 3 .* R2(ζ1, h200)
+    f300 = VI.inner(ζ★1, f300v) / 6
+
+    f111v = R3(ζ1, ζ, cζ) .+ 2 .* real.(R2(h110, ζ)) .+ R2(ζ1, h011)
+    f111 = VI.inner(ζ★1, f111v)
+
+    g210v = R3(ζ1, ζ1, ζ) .+ 2 .* R2(ζ1, h110) .+ R2(ζ, h200)
+    g210 = VI.inner(ζ★, g210v) / 2
+
+    g021v = R3(ζ, ζ, cζ) .+ 2 .* R2(cζ, h020) .+ R2(ζ, h011)
+    g021 = VI.inner(ζ★, g021v) / 2
+
+    a = -f300
+    b = -f111
+    c = real(conj(μ) * g210)
+    d = real(conj(μ) * g021)
+
+    verbose && println("──▶ Normal form:  x → -x + a⋅x³ + b⋅x⋅|z|²,  z → eⁱᶿ⋅z + c⋅x²⋅z + d⋅z⋅|z|²")
+    verbose && println("──▶ (a, b, c, d) = ", (a, b, c, d))
+    return PDNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; a, b, c, d), type = :PDNS)
+end
