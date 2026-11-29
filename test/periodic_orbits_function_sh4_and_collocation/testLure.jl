@@ -40,7 +40,7 @@ end
 function recordPO(x, p; iter, state, k...)
     xtt = BK.get_periodic_orbit(BK.getprob(iter), x, BK.getparams(iter, state))
     period = getperiod(BK.getprob(iter), x, BK.getparams(iter, state))
-    return (max = maximum(xtt[1,:]), min = minimum(xtt[1,:]), period = period)
+    return (;max = maximum(xtt[1,:]), min = minimum(xtt[1,:]), period)
 end
 ####################################################################################################
 prob = BK.ODEBifProblem(lur, zeros(3), (α = -1.0, β = 1.), (@optic _.α); record_from_solution)

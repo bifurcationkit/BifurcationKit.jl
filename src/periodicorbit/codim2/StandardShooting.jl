@@ -48,28 +48,41 @@ end
     sh = get_discretization(pbwrap)
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
-    N  = div(length(x) - 1, M)
 
     xc = get_time_slices(sh, x)
-    dxc = reshape(dx, N, M)
+    dxc = if dx isa BorderedArray
+        dx.u
+    elseif dx isa AbstractVector && eltype(dx) <: Number
+        reshape(dx, :, M)
+    else
+        dx
+    end
 
     # variable to hold the computed result
-    out = similar(dx, promote_type(VI.scalartype(dx), 𝒯))
-    outc = reshape(out, N, M)
+    𝒯out = promote_type(VI.scalartype(dx), 𝒯)
+    out, outc = if dx isa BorderedArray
+        o = VI.scale(dx, zero(𝒯out))
+        (o, o.u)
+    elseif dx isa AbstractVector && eltype(dx) <: Number
+        o = similar(dx, 𝒯out)
+        (o, reshape(o, :, M))
+    else
+        o = VI.scale(dx, zero(𝒯out))
+        (o, o)
+    end
 
     # jacobian of the flow
-    dflowDE(_x, _dx, _T) = ForwardDiff.derivative(z -> evolve(sh.flow, _x .+ z .* _dx, par, _T).u, 0)
-    dflow(_x, _dx, _T) = dflowDE(_x, real.(_dx), _T) .+ im .* dflowDE(_x, imag.(_dx), _T)
+    dflowDE(_x, _dx, _T) = jvp(sh.flow, _x, par, _dx, _T).du
+    dflow(_x, _dx, _T) = dflowDE(_x, real(_dx), _T) .+ im .* dflowDE(_x, imag(_dx), _T)
     dflow(_x, _dx::T, _T) where {T <: AbstractArray{ <: Real}} = dflowDE(_x, _dx, _T)
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            # call jacobian of the flow, jacobian-vector product
-            tmp = dflow(xc[:, ii], dxc[:, ii], sh.ds[ii] * T)
-            if ii<M
-                outc[:, ii] .= tmp .- dxc[:, ip1]
+            tmp = dflow(_getindex(xc, ii), _getindex(dxc, ii), sh.ds[ii] * T)
+            if ii < M
+                _copyto_slice!(_getindex(outc, ii), tmp .- _getindex(dxc, ip1))
             else
-                outc[:, ii] .= tmp .+ α .* dxc[:, ip1]
+                _copyto_slice!(_getindex(outc, ii), tmp .+ α .* _getindex(dxc, ip1))
             end
         end
     else
@@ -87,31 +100,47 @@ end
 # matrix free adjoint linear operator associated to the monodromy whose zeros are used to detect PD/NS points
 @views function jacobian_adjoint_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, α::𝒯, dx) where 𝒯
     sh = get_discretization(pbwrap)
+    if isnothing(sh.flow.vjp)
+        error("No vjp for the flow was provided!")
+    end
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
-    N  = div(length(x) - 1, M)
 
     xc = get_time_slices(sh, x)
-    dxc = reshape(dx, N, M)
+    dxc = if dx isa BorderedArray
+        dx.u
+    elseif dx isa AbstractVector && eltype(dx) <: Number
+        reshape(dx, :, M)
+    else
+        dx
+    end
 
     # variable to hold the computed result
-    out = similar(dx, promote_type(VI.scalartype(dx), 𝒯))
-    outc = reshape(out, N, M)
+    𝒯out = promote_type(VI.scalartype(dx), 𝒯)
+    out, outc = if dx isa BorderedArray
+        o = VI.scale(dx, zero(𝒯out))
+        (o, o.u)
+    elseif dx isa AbstractVector && eltype(dx) <: Number
+        o = similar(dx, 𝒯out)
+        (o, reshape(o, :, M))
+    else
+        o = VI.scale(dx, zero(𝒯out))
+        (o, o)
+    end
 
     # jacobian of the flow
-    dflowDE(_x, _dx, _T) = vjp(sh.flow, _x, par, _dx, _T)
-    dflow(_x, _dx, _T) = dflowDE(_x, real.(_dx), _T) .+ im .* dflowDE(_x, imag.(_dx), _T)
+    dflowDE(_x, _dx, _T) = vjp(sh.flow, _x, par, _dx, _T).du
+    dflow(_x, _dx, _T) = dflowDE(_x, real(_dx), _T) .+ im .* dflowDE(_x, imag(_dx), _T)
     dflow(_x, _dx::T, _T) where {T <: AbstractArray{<: Real}} = dflowDE(_x, _dx, _T)
 
     if ~isparallel(sh)
         for ii in 1:M
-            im1 = (ii == 1) ? M : ii-1
-            # call jacobian of the flow, jacobian-vector product
-            tmp = dflow(xc[:, ii], dxc[:, ii], sh.ds[ii] * T)
-            if ii==1
-                outc[:, ii] .= tmp .+ α .* dxc[:, im1]
+            im1 = ii == 1 ? M : ii - 1
+            tmp = dflow(_getindex(xc, ii), _getindex(dxc, ii), sh.ds[ii] * T)
+            if ii == 1
+                _copyto_slice!(_getindex(outc, ii), tmp .+ α .* _getindex(dxc, im1))
             else
-                outc[:, ii] .= tmp .- dxc[:, im1]
+                _copyto_slice!(_getindex(outc, ii), tmp .- _getindex(dxc, im1))
             end
         end
     else
