@@ -748,3 +748,5 @@ end
 end
 
 geteigenvector(eig::HopfEig, vectors, i::Int) = geteigenvector(eig.eigsolver, vectors, i)
+
+get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}, eig::HopfEig) where {T} = get_bifurcation_type(it, state, status, interval, eig.eigsolver) # allows hopf=>ns
