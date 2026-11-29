@@ -342,14 +342,9 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     # Jacobian for the PD problem
     record_pd = RecordForPD(record_from_solution, BifurcationKit.record_from_solution(prob))
     plot_pd = plot_solution
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        pdpointguess = vcat(pdpointguess.u, pdpointguess.p)
-        prob_pd = PDMAProblem(𝐏𝐝, jacobian_ma, pdpointguess, lens2, plot_pd, record_pd)
-        opt_pd_cont =  deepcopy(options_cont)
-    else
-        prob_pd = PDMAProblem(𝐏𝐝, nothing, pdpointguess, lens2, plot_pd, record_pd)
-        opt_pd_cont = @set options_cont.newton_options.linsolver = PDLinearSolverMinAug()
-    end
+    prob_pd, opt_pd_cont = _build_ma_problem(
+        PDMAProblem, 𝐏𝐝, jacobian_ma, pdpointguess, lens2,
+        plot_pd, record_pd, options_cont, PDLinearSolverMinAug())
 
     # global variables to save call back
     𝐏𝐝.CP  = one(𝒯)
@@ -406,7 +401,7 @@ function _init_pd_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_ad
     (; v, w, itv, itw) = __compute_bordered_vectors_pd(bdlinsolver, bdlinsolver_adjoint, L, L★, a, b, VI.zerovector(a), 𝒯)
 
     @debug "RIGHT EIGENVECTORS" itv norminf(residual(prob, u0, par₀)) norminf(apply(L, v))
-    @debug "LEFT  EIGENVECTORS" itw norminf(residual(prob, u0, par₀)) norminf(apply(L★, w))
+    @debug "LEFT  EIGENVECTORS" itw norminf(apply(L★, w))
 
     ζad = w; VI.scale!(ζad, 1 / normC(ζad))
     ζ   = v; VI.scale!(ζ,   1 / normC(ζ))

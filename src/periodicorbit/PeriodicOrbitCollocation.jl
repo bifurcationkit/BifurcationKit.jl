@@ -1502,7 +1502,9 @@ function restore_problem!(wrap::PeriodicOrbitFunctionalColl, x::POSavedSolutionA
     return true
 end
 
-function restore_problem!(::PeriodicOrbitFunctionalColl, ::AbstractVector, pars)
+function restore_problem!(wrap::PeriodicOrbitFunctionalColl, po::AbstractVector, pars)
+    coll = get_discretization(wrap)
+    updatesection!(coll, po, pars)
     return true
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

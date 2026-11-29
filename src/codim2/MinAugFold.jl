@@ -227,15 +227,9 @@ function newton_fold(prob::AbstractBifurcationProblem,
         @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
         usehessian)
 
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        foldpointguess = vcat(foldpointguess.u, foldpointguess.p)
-        prob_ma = FoldMAProblem(𝐅, jacobian_ma, foldpointguess, nothing, plot_solution(prob), record_from_solution(prob))
-        opt_fold = options
-    else
-        prob_ma = FoldMAProblem(𝐅, nothing, foldpointguess, nothing, plot_solution(prob), record_from_solution(prob))
-        # options for the Newton Solver
-        opt_fold = @set options.linsolver = FoldLinearSolverMinAug()
-    end
+    prob_ma, opt_fold = _build_ma_problem(
+        FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, nothing,
+        plot_solution(prob), record_from_solution(prob), options, FoldLinearSolverMinAug())
     return solve(prob_ma, Newton(), opt_fold; normN, kwargs...)
 end
 
@@ -414,14 +408,9 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     # jacobians for the Fold problem
     # TODO change the name RecordForFold
     record_fold = RecordForFold(record_from_solution, BifurcationKit.record_from_solution(prob))
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        foldpointguess = vcat(foldpointguess.u, foldpointguess.p)
-        prob_fold = FoldMAProblem(𝐅, jacobian_ma, foldpointguess, lens2, plot_solution(prob), record_fold)
-        opt_fold_cont = deepcopy(options_cont)
-    else
-        prob_fold = FoldMAProblem(𝐅, nothing, foldpointguess, lens2, plot_solution(prob), record_fold)
-        opt_fold_cont = @set options_cont.newton_options.linsolver = FoldLinearSolverMinAug()
-    end
+    prob_fold, opt_fold_cont = _build_ma_problem(
+        FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, lens2,
+        plot_solution(prob), record_fold, options_cont, FoldLinearSolverMinAug())
 
     # variables to save call back
     𝐅.BT = one(𝒯)

@@ -360,14 +360,9 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     # Jacobian for the NS problem
     record_ns = RecordForNS(record_from_solution, BifurcationKit.record_from_solution(prob))
     plot_ns = plot_solution
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        nspointguess = vcat(nspointguess.u, nspointguess.p...)
-        prob_ns = NSMAProblem(𝐍𝐒, jacobian_ma, nspointguess, lens2, plot_ns, record_ns)
-        opt_ns_cont = deepcopy(options_cont)
-    else
-        prob_ns = NSMAProblem(𝐍𝐒, nothing, nspointguess, lens2, plot_ns, record_ns)
-        opt_ns_cont = @set options_cont.newton_options.linsolver = NSLinearSolverMinAug()
-    end
+    prob_ns, opt_ns_cont = _build_ma_problem(
+        NSMAProblem, 𝐍𝐒, jacobian_ma, nspointguess, lens2,
+        plot_ns, record_ns, options_cont, NSLinearSolverMinAug())
 
     # current lyapunov coefficient
     𝒯 = eltype(𝒯b)
@@ -425,7 +420,7 @@ function _init_ns_vectors_minaug(prob, xₙₛ, parₙₛ, ω, bdlinsolver, bdli
         bdlinsolver, bdlinsolver_adjoint,
         L, L★, a, b, VI.zerovector(a), 𝒯)
 
-    @debug "RIGHT EIGENVECTORS" itv ω norminf(apply(L, v))
+    @debug "RIGHT EIGENVECTORS" itv ω norminf(residual(prob, u0, parₙₛ)) norminf(apply(L, v))
     @debug "LEFT  EIGENVECTORS" itw ω norminf(apply(L★, w))
 
     ζad = VI.scale(w, 1 / normC(w))

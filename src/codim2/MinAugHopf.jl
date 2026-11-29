@@ -354,14 +354,9 @@ function newton_hopf(prob,
             # do not change linear solver if user provides it
             @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
             usehessian)
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        guessₕ = vcat(guessₕ.u, guessₕ.p)
-        prob_h = HopfMAProblem(𝐇, jacobian_ma, guessₕ, nothing, plot_solution(prob), record_from_solution(prob))
-        opt_hopf = options
-    else
-        prob_h = HopfMAProblem(𝐇, nothing, guessₕ, nothing, plot_solution(prob), record_from_solution(prob))
-        opt_hopf = @set options.linsolver = HopfLinearSolverMinAug()
-    end
+    prob_h, opt_hopf = _build_ma_problem(
+        HopfMAProblem, 𝐇, jacobian_ma, guessₕ, nothing,
+        plot_solution(prob), record_from_solution(prob), options, HopfLinearSolverMinAug())
     return solve(prob_h, Newton(), opt_hopf; normN, kwargs...)
 end
 
@@ -565,14 +560,9 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
 
     # jacobians for the Hopf problem
     record_hopf = RecordForHopf(record_from_solution, BifurcationKit.record_from_solution(prob_vf))
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        hopfpointguess = vcat(hopfpointguess.u, hopfpointguess.p)
-        prob_hopf = HopfMAProblem(𝐇, jacobian_ma, hopfpointguess, lens2, plot_solution(prob_vf), record_hopf)
-        opt_hopf_cont = deepcopy(options_cont)
-    else
-        prob_hopf = HopfMAProblem(𝐇, nothing, hopfpointguess, lens2, plot_solution(prob_vf), record_hopf)
-        opt_hopf_cont = @set options_cont.newton_options.linsolver = HopfLinearSolverMinAug()
-    end
+    prob_hopf, opt_hopf_cont = _build_ma_problem(
+        HopfMAProblem, 𝐇, jacobian_ma, hopfpointguess, lens2,
+        plot_solution(prob_vf), record_hopf, options_cont, HopfLinearSolverMinAug())
 
     # current lyapunov coefficient
     eTb = eltype(Tb)
