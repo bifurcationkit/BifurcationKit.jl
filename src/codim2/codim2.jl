@@ -212,6 +212,29 @@ jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, FiniteDifferences}, x, p;
 jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, FiniteDifferencesMF}, x, p) where {Tprob} = dx -> (residual(𝐏𝐛, x .+ 1e-8 .* dx, p) .- residual(𝐏𝐛, x .- 1e-8 .* dx, p)) ./ (2e-8)
 jacobian(𝐏𝐛::AbstractMABifurcationProblem{Tprob, Nothing}, x, p) where {Tprob} = MAJacobian(x, p, 𝐏𝐛.prob)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# build a minimally augmented problem from a BorderedArray guess
+const _MAJacobianTypes = Union{AutoDiff, FiniteDifferencesMF, FiniteDifferences, MinAugMatrixBased}
+
+@inline _flatten_ma_guess(guess::BorderedArray) = vcat(guess.u, guess.p)
+@inline _flatten_ma_guess(guess::BorderedArray{𝒯1, 𝒯2}) where {𝒯1, 𝒯2 <: Tuple} = vcat(guess.u, guess.p...)
+
+_prepare_MA_options(options::ContinuationPar, ::Val{:matrix}) = deepcopy(options)
+_prepare_MA_options(options::ContinuationPar, linsolver) = @set options.newton_options.linsolver = linsolver
+_prepare_MA_options(options::NewtonPar, ::Val{:matrix}) = options
+_prepare_MA_options(options::NewtonPar, linsolver) = @set options.linsolver = linsolver
+
+function _build_ma_problem(MAProb, formulation, jacobian_ma::_MAJacobianTypes,
+                           guess, lens, plotsol, record, options, linsolver)
+    return MAProb(formulation, jacobian_ma, _flatten_ma_guess(guess), lens, plotsol, record),
+           _prepare_MA_options(options, Val(:matrix))
+end
+
+function _build_ma_problem(MAProb, formulation, jacobian_ma,
+                           guess, lens, plotsol, record, options, linsolver)
+    return MAProb(formulation, nothing, guess, lens, plotsol, record),
+           _prepare_MA_options(options, linsolver)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # this function encodes the functional for Fold/PD
 function (𝐌𝐚::AbstractMinimallyAugmentedFormulation_Fold_PD)(x::BorderedArray, params)
     res = 𝐌𝐚(x.u, x.p, params)

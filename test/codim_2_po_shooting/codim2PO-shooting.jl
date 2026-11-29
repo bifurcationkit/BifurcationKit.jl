@@ -19,10 +19,14 @@ end
 
 let
 argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
-        xtt = BK.get_periodic_orbit(BK.getprob(iter), x, BK.getparams(iter, state))
+        xtt = BK.get_periodic_orbit(iter, state)
+        xtt_old = BK.get_periodic_orbit(BK.getprob(iter), x, BK.getparams(iter, state))
+        period = BK.getperiod(iter, state)
+        @test maximum(xtt[1,:]) ≈ maximum(xtt_old[1,:])
+        @test period ≈ getperiod(p.prob, x, BK.getparams(iter, state))
         return (max = maximum(xtt[1,:]),
                 min = minimum(xtt[1,:]),
-                period = getperiod(p.prob, x, BK.getparams(iter, state)))
+                period)
     end,
     plot_solution = (x, p; iter, state, k...) -> begin
         xtt = BK.get_periodic_orbit(BK.getprob(iter), x, BK.getparams(iter, state))
@@ -30,6 +34,7 @@ argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
         plot!(xtt.t, xtt[2,:]; label = "y", k...)
         # plot!(br; subplot = 1, putspecialptlegend = false)
     end)
+recordspo = (record_from_solution = argspo.record_from_solution,)
 
 par_pop = ( K = 1., r = 2π, a = 4π, b0 = 0.25, e = 1., d = 2π, ϵ = 0.2, )
 z0 = [0.1, 0.1, 1, 0]
@@ -81,6 +86,7 @@ fold_po_sh1 = continuation(br_fold_sh, 2, (@optic _.ϵ), opts_posh_fold;
         start_with_eigen = false,
         bothside = Val(true),
         callback_newton = BK.cbMaxNorm(1),
+        recordspo...,
         )
 @test fold_po_sh1.kind isa BK.FoldPeriodicOrbitCont
 
@@ -97,6 +103,7 @@ pd_po_sh = continuation(brpo_pd_sh, 1, (@optic _.b0), opts_posh_pd;
         start_with_eigen = false,
         bothside = Val(true),
         callback_newton = BK.cbMaxNorm(1),
+        recordspo...,
         )
 
 _pdma = pd_po_sh.prob
@@ -142,6 +149,7 @@ ns_po_sh = continuation(brpo_ns, 1, (@optic _.ϵ), opts_posh_ns;
         normC = norminf,
         bothside = Val(false),
         callback_newton = BK.cbMaxNorm(1),
+        recordspo...,
         )
 @test ns_po_sh.kind isa BK.NSPeriodicOrbitCont
 BK.getprob(ns_po_sh)

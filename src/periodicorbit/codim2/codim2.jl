@@ -2,13 +2,6 @@ function d2PO(f, x, dx1, dx2)
    return ForwardDiff.derivative(t2 -> ForwardDiff.derivative( t1 -> f(x .+ t1 .* dx1 .+ t2 .* dx2,), 0), 0)
 end
 
-function get_periodic_orbit(br::AbstractResult{ <: AbstractTwoParamPeriodicOrbitCont}, ind::Int)
-    𝐌𝐚 = get_formulation(getprob(br))
-    wrappo = get_wrap_po(𝐌𝐚)
-    disc = get_discretization(wrappo)
-    return get_periodic_orbit(disc, get_solution(br.sol[ind].x), getparams(br, ind))
-end
-
 for (op, at) in (
            (:NeimarkSackerMinimallyAugmentedFormulation, AbstractMinimallyAugmentedFormulation_Hopf_NS),
            (:PeriodDoublingMinimallyAugmentedFormulation, AbstractMinimallyAugmentedFormulation_Fold_PD)
