@@ -13,28 +13,20 @@ for op in (:CuspPO, :R1PO, :R2PO, :R3PO, :R4PO, :GPDPO, :FoldNSPO, :FoldPDPO, :P
         mutable struct $op{Tprob, Tv, 𝒯, Tpar, Tlens, Tevr, Tevl, Tnf} <: AbstractCodim2BifurcationPointOfPO
             "Bifurcation point (periodic orbit)"
             po::Tv
-
             "Period"
             T::𝒯
-
             "Parameters used by the vector field."
             params::Tpar
-
             "Parameter axis used to compute the branch on which this cusp point was detected."
             lens::Tlens
-
             "Right eigenvector(s)"
             ζ::Tevr
-
             "Left eigenvector(s)"
             ζ★::Tevl
-
             "Normal form"
             nf::Tnf
-
             "Periodic orbit problem"
             prob::Tprob
-
             "Normal form computed using Poincaré return map"
             prm::Bool
         end
@@ -71,7 +63,7 @@ function Base.show(io::IO, bp::R1PO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "R1", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -83,7 +75,6 @@ function Base.show(io::IO, bp::R1PO)
             (; a, b) = bp.nf
             println(io, "├─── a = ", a)
             println(io, "├─── b = ", b)
-            println(io, "├─── s = 2a(b-2a) = ", 2 * a * (b - 2a))
             if haskey(bp.nf, :α)
                 println(io, "├─── μ₁ = α₁⋅δp₁ + α₂⋅δp₂,  (α₁, α₂) = ", bp.nf.α)
                 println(io, "├─── μ₂ = β₁⋅δp₁ + β₂⋅δp₂,  (β₁, β₂) = ", bp.nf.β)
@@ -109,7 +100,7 @@ function Base.show(io::IO, bp::R2PO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "R2", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -122,6 +113,11 @@ function Base.show(io::IO, bp::R2PO)
             println(io, "├─── d = ", bp.nf.d)
             println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
             println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
+            if bp.nf.c < 0
+                printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
+            else
+                printstyled(io, "├─── NS curve on one side.\n", bold = true, color=:blue)
+            end
         else
             println(io, "├─ Normal form (Iooss):")
             println(io, "├       ∂ξ₁ = ξ₂")
@@ -143,7 +139,7 @@ function Base.show(io::IO, bp::R3PO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "R3", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -159,6 +155,7 @@ function Base.show(io::IO, bp::R3PO)
         println(io, "├─── θ2 = ", C02)
         println(io, "├─── detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂,  (θ₁, θ₂) = ", bp.nf.θ)
         println(io, "├─── radial r = r₁⋅δp₁ + r₂⋅δp₂,  (r₁, r₂) = ", bp.nf.r)
+        printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
     end
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end
@@ -168,7 +165,7 @@ function Base.show(io::IO, bp::R4PO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "R4", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -189,7 +186,7 @@ function Base.show(io::IO, bp::GPDPO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "GDP", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -208,7 +205,7 @@ function Base.show(io::IO, bp::FoldPDPO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "Fold-PD", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -233,7 +230,7 @@ function Base.show(io::IO, bp::FoldNSPO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "Fold-NS", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
@@ -256,7 +253,7 @@ function Base.show(io::IO, bp::PDNSPO)
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
     type = typeof(bp).name.name
-    printstyled(io, "$type", color=:cyan, bold = true)
+    printstyled(io, "PD-NS", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
