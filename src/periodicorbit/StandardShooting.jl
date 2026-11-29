@@ -98,8 +98,9 @@ getparams(sh::Shooting) = sh.par
 setparam(sh::Shooting, p) = set(getparams(sh), getlens(sh), p)
 
 # getindex function for getting the time slices
-_getindex(v, i) = v[i]
-_getindex(v::VI.MinimalVec, i) = v.vec[i]
+@inline _getindex(v, i) = v[i]
+@inline _getindex(v::VI.MinimalVec, i) = v.vec[i]
+@inline _getindex(v::AbstractMatrix, i) = @view v[:, i]
 
 function Base.show(io::IO, sh::Shooting)
     color = :cyan; bold = true
@@ -142,61 +143,47 @@ end
     return reshape(x[begin:end-1], N, M)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# Standard shooting functional using AbstractVector, convenient for IterativeSolvers.
-@views function po_residual(sh::Shooting, x::AbstractVector, pars)
+# store a time slice, broadcasting when possible to avoid temporaries
+@inline _copyto_slice!(dest::AbstractArray, src) = dest .= src
+@inline _copyto_slice!(dest, src) = _copyto!(dest, src)
+
+# set the period part of the guess / result
+@inline _setperiod!(x::AbstractVector, T) = (x[end] = T; x)
+@inline _setperiod!(x::BorderedArray, T) = (x.p = T; x)
+
+# Standard shooting functional, common to AbstractVector and BorderedArray
+function po_residual(sh::Shooting, x::Union{AbstractVector, BorderedArray}, pars)
+    # period of the cycle
     T = getperiod(sh, x)
 
-    # extract the orbit guess and reshape it into a matrix as it's more convenient to handle it
+    # extract the orbit guess and the result
     xc = get_time_slices(sh, x)
-
-    # variable to hold the computed result
-    out = similar(x)
+    out = VI.zerovector(x)
     outc = get_time_slices(sh, out)
 
     po_residual_bare!(sh, outc, xc, pars, T)
 
     # add constraint
-    out[end] = @views sh.section(get_time_slice(sh, xc, 1), T)
+    _setperiod!(out, sh.section(_getindex(xc, 1), T))
     return out
 end
 
 @views function po_residual_bare!(sh::Shooting, outc, xc, pars, T)
-    N, M = size(xc)
+    M = get_mesh_size(sh)
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= evolve(sh.flow, xc[:, ii], pars, sh.ds[ii] * T).u .- xc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), evolve(sh.flow, _getindex(xc, ii), pars, sh.ds[ii] * T).u .- _getindex(xc, ip1))
         end
     else
+        xc isa AbstractMatrix || error("Not implemented yet. Try to use an AbstractVector instead")
         solOde = evolve(sh.flow, xc, pars, sh.ds .* T)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= @views solOde[ii][2] .- xc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), solOde[ii].u .- _getindex(xc, ip1))
         end
     end
-end
-
-# shooting functional for BorderedArray
-function po_residual(sh::Shooting, x::BorderedArray, pars)
-    # period of the cycle
-    T = getperiod(sh, x)
-    M = get_mesh_size(sh)
-
-    # variable to hold the computed result
-    out = VI.zerovector(x)
-
-    if ~isparallel(sh)
-        for ii in 1:M
-            ip1 = (ii == M) ? 1 : ii+1
-            _copyto!(_getindex(out.u, ii), evolve(sh.flow, _getindex(x.u, ii), pars, sh.ds[ii] * T).u .- _getindex(x.u, ip1))
-        end
-    else
-        error("Not implemented yet. Try to use an AbstractVector instead")
-    end
-
-    # add constraint
-    out.p = sh.section(get_time_slice(sh, x, 1), T)
-    return out
+    return outc
 end
 
 # jacobian of the shooting functional
