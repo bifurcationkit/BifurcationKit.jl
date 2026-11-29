@@ -165,12 +165,12 @@ function jvp(fl::FlowDE{T1}, x::AbstractArray, pars, dx, tm;  kw...) where {T1 <
     _prob_func = (prob, ctx_or_i, _rest...) -> begin
         ii = ctx_or_i isa Integer ? ctx_or_i : ctx_or_i.sim_id
         SciMLBase.remake(prob, 
-            u0 = _recast_u0(prob, vcat(x[:, ii], dx[:, ii])), 
+            u0 = _recast_u0(prob, RecursiveArrayTools.ArrayPartition(x[:, ii], dx[:, ii])), 
             tspan = (zero(tm[ii]), tm[ii]), 
             p = pars)
     end
     _epb = setproperties(fl.odeprob_mono, 
-        output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end][1:N], du = sol.u[end][N+1:end]), false), 
+        output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end][1], du = sol.u[end][2]), false), 
         prob_func = _prob_func)
     sol = SciMLBase.solve(_epb, fl.alg_mono, EnsembleThreads(); trajectories = size(x, 2), save_everystep = false, kw...)
     return sol.u
