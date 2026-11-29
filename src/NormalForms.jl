@@ -1789,7 +1789,7 @@ the bifurcation point `(x0, parbif)` and has a double (defective) eigenvalue 1.
 
 The normal form reads
 
-ξ → ξ + η,  η → η + β⋅ξ + a⋅ξ² + b⋅ξ⋅η
+ξ → ξ + η,  η → η + β⋅η + a⋅ξ² + b⋅ξ⋅η
 
 # Arguments
 - `prob::AbstractBifurcationProblem` bifurcation problem (the map)
@@ -1803,22 +1803,40 @@ The normal form reads
 - `bls_adjoint = bls` bordered linear solver for the adjoint Jordan chain
 """
 function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), bls_adjoint = bls)
+    return first(_r1_jordan_and_nf(prob, x0, parbif, J; verbose, bls, bls_adjoint))
+end
+
+"""
+[Internal] Compute the Jordan chains of the jacobian `J` at the 1:1 resonance, the corresponding normal form `R1` and the quadratic data `(a, b, B00, B01)` (with `B00 = d²F[ζ0,ζ0]`, `B01 = d²F[ζ0,ζ1]`) in a single evaluation of the second order derivatives. Used to avoid recomputing `B00`/`B01` when the unfolding coefficients are needed (see `_r1_unfolding_coefficients`).
+"""
+function _r1_jordan_and_nf(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), bls_adjoint = bls)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
     ζ0, ζ1, ζ★0, ζ★1 = _get_jordan_block2(J, x0, one(VI.scalartype(x0)), bls, bls_adjoint, Jᵗ)
-    return R1_normal_form(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose)
+    r1 = R1_normal_form(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose)
+    data = _r1_normal_form_data(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1)
+    return r1, data
 end
 
 function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose = false)
     abs(VI.inner(ζ★0, ζ0)) > 1e-8 && @warn "⟨ζ★0, ζ0⟩ = $(VI.inner(ζ★0, ζ0)) is not close to 0, the eigenvectors do not form a Jordan chain basis."
-    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
-    # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
-    h20 = R2(ζ0, ζ0)
-    h11 = R2(ζ0, ζ1)
-    a = VI.inner(ζ★0, h20) / 2
-    b = VI.inner(ζ★0, h11) + VI.inner(ζ★1, h20)
+    (; a, b) = _r1_normal_form_data(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1)
     verbose && println("──▶ Normal form:  x → x + y,  y → y + β⋅x + a⋅x² + b⋅x⋅y")
     verbose && println("──▶ a  = ", a, "\n──▶ b  = ", b)
     return R1(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; a, b), type = :R1)
+end
+
+"""
+[Internal] Quadratic data of the 1:1 resonance of a map: the bilinear images
+`B00 = d²F[ζ0,ζ0]`, `B01 = d²F[ζ0,ζ1]` and the normal form coefficients `a`, `b`
+(see [10.1137/030601508]).
+"""
+function _r1_normal_form_data(prob::AbstractBifurcationProblem, x0, parbif, ζ0, ζ1, ζ★0, ζ★1)
+    R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
+    B00 = R2(ζ0, ζ0)
+    B01 = R2(ζ0, ζ1)
+    a = VI.inner(ζ★0, B00) / 2
+    b = VI.inner(ζ★0, B01) + VI.inner(ζ★1, B00)
+    return (; a, b, B00, B01)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """

@@ -172,14 +172,14 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
 
     (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
-    r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+    r1, data = _r1_jordan_and_nf(probΠ, xₛ, parbif, dΠ; verbose)
 
     ζ0, ζ1 = r1.ζ
     ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
     (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
-    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
-    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, R2)
+    (; a, b, B00, B01) = data
+    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, probΠ, xₛ, parbif, a, b, B00, B01)
 
     return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β, α), powrap, true)
 end
@@ -512,7 +512,7 @@ Solves (I - dΠ)⋅Ψ = r01
 @inline _solve_shifted_ls_for_prm(dΠ, r01, ls) = ls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), r01)[1]
 
 """
-Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [-r01; 0]
+Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [r01; 0]
 which sets the critical component of Ψ to zero (as in the fold normal form of `src/NormalForms.jl`)"""
 function _solve_shifted_bls_for_prm(dΠ, r01, ζ, ζ★; bls = MatrixBLS())
     𝒯 = VI.scalartype(ζ)
@@ -535,24 +535,22 @@ with `μ₁ = α₁⋅δp₁ + α₂⋅δp₂` and `μ₂ = β₁⋅δp₁ + β�
   normalization `⟨ζ★0, ζ1⟩ = ⟨ζ★1, ζ0⟩ = 1` (see `_get_jordan_block2`)
 - `r01₁, r01₂` parameter derivatives `∂Π/∂p₁₂` of the return map at `xₛ`
 - `R11₁(dx), R11₂(dx)` mixed derivatives `∂²Π/(∂x∂p₁₂)⋅dx`
-- `R2(dx1, dx2)` bilinear form `∂²Π/∂x²[dx1, dx2]`
+- `probΠ` bifurcation problem of the return map, used to evaluate the remaining
+  second order derivatives
+- `xₛ`, `parbif` fixed point and parameters at the bifurcation
+- `a, b` normal form coefficients and `B00 = d²Π[ζ0,ζ0]`, `B01 = d²Π[ζ0,ζ1]`
+  (see `_r1_normal_form_data`)
 """
-function _r1_unfolding_coefficients(
-        dΠ, ζ0, ζ1, ζ★0, ζ★1,
-        r01₁, r01₂, R11₁, R11₂, R2)
-
+function _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1,
+                                    r01₁, r01₂, R11₁, R11₂,
+                                    probΠ, xₛ, parbif,
+                                    a, b, B00, B01)
     # Solve (dΠ - I) h = rhs with <ζ★1, h> = 0
-    solveL(rhs) = _solve_shifted_bls_for_prm(
-        dΠ, -rhs, ζ1, ζ★1)
+    solveL(rhs) = _solve_shifted_bls_for_prm(dΠ, -rhs, ζ1, ζ★1)
 
-    # Quadratic derivatives
-    B00 = R2(ζ0, ζ0)
-    B01 = R2(ζ0, ζ1)
+    # bilinear form, only the remaining evaluations
+    R2(dx1, dx2) = d2F(probΠ, xₛ, parbif, dx1, dx2)
     B11 = R2(ζ1, ζ1)
-
-    a = LA.dot(ζ★0, B00) / 2
-    b = LA.dot(ζ★1, B00) +
-        LA.dot(ζ★0, B01)
 
     # Quadratic centre manifold coefficients
     h20 = solveL(2a .* ζ1 .- B00)
@@ -560,39 +558,23 @@ function _r1_unfolding_coefficients(
 
     # Enforce solvability of the h02 equation
     γ = LA.dot(ζ★0, B11 .- h20 .- 2 .* h11) / 2
-
     h20 = h20 .+ γ .* ζ0
     h11 = h11 .+ γ .* ζ1
-
     h02 = solveL(h20 .+ 2 .* h11 .- B11)
 
     function unfold(r01, R11)
-
         α = LA.dot(ζ★0, r01)
-
         Ψ = solveL(α .* ζ1 .- r01)
-
-        E0 = R11(ζ0) .+ R2(ζ0, Ψ) .-
-             α .* h11
-
-        E1 = R11(ζ1) .+ R2(ζ1, Ψ) .-
-             α .* (h11 .+ h02)
-
+        E0 = R11(ζ0) .+ R2(ζ0, Ψ) .- α .* h11
+        E1 = R11(ζ1) .+ R2(ζ1, Ψ) .- α .* (h11 .+ h02)
         m = LA.dot(ζ★0, E0)
-
-        t = LA.dot(ζ★1, E0) +
-            LA.dot(ζ★0, E1)
-
+        t = LA.dot(ζ★1, E0) + LA.dot(ζ★0, E1)
         β = t - b * m / (2a)
-
         return α, β
     end
-
     α1, β1 = unfold(r01₁, R11₁)
     α2, β2 = unfold(r01₂, R11₂)
-
-    return (; α = (α1, α2),
-              β = (β1, β2))
+    return (; α = (α1, α2), β = (β1, β2))
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
@@ -635,7 +617,7 @@ function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
     )
 
     # normal form of the R1 bifurcation of the Poincaré return map
-    r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+    r1, data = _r1_jordan_and_nf(probΠ, xₛ, parbif, dΠ; verbose)
 
     # unfolding:
     #   x ─▶ x + y
@@ -644,8 +626,8 @@ function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
     ζ0, ζ1 = r1.ζ; ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
     (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
-    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
-    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, R2)
+    (; a, b, B00, B01) = data
+    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, probΠ, xₛ, parbif, a, b, B00, B01)
 
     return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β, α), powrap, true)
 end
