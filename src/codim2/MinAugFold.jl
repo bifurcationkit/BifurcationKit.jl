@@ -135,7 +135,7 @@ function foldMALinearSolver(x, p::𝒯, 𝐅::FoldMinimallyAugmentedFormulation,
     if 𝐅.usehessian == false || has_hessian(𝐅) == false
         # We invert the jacobian of the Fold problem when the Hessian of x -> F(x, p) is not known analytically.
         # apply Jacobian adjoint
-        u1 = apply_jacobian(𝐅.prob_vf, x + ϵₓ * v, par0, w, true)
+        u1 = apply_jacobian(𝐅.prob_vf, VI.add!(_copy(x), v, ϵₓ), par0, w, true)
         u2 = apply(JAd_at_xp, w) # TODO we already know u2!!
         σₓ = minus(u2, u1); VI.scale!(σₓ, 1 / ϵₓ)
         ########## Resolution of the bordered linear system ########

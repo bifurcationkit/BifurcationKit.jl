@@ -9,6 +9,11 @@ end
 end
 @inline has_jvp(wrap::PeriodicOrbitFunctionalSh) = has_jvp(get_discretization(wrap))
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Fold case
+function jacobian_adjoint(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par)
+    dx -> jacobian_adjoint_pd_ns_matrix_free(pbwrap, x, par, -1, dx)
+end
+
 function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par) where {𝒯p, 𝒯j}
     dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, 1, dx)
 end
