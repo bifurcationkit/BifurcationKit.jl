@@ -52,7 +52,7 @@ Compute a basis of the kernel of `L` (resp. its adjoint `L★`) by solving the b
 ```
 for `j = 1,...,N`, where `eⱼ` is the `j`-th vector of the canonical basis of ℝᴺ (the `j`-th column of the identity `I_N`), and where the columns of `A` (`as`) and `B` (`bs`) are random vectors. The `j`-th column of the returned `ζs` (resp. `ζ★s`) is thus a vector spanning the kernel of `L` (resp. `L★`), the bases are then biorthogonalized in `get_normal_formNd`.
 """
-function __compute_nd_basis_from_bls(bls_block, bls_block_adjoint, L, L★, x0, 𝒯, N::Int)
+function __get_nd_basis_from_bls(bls_block, bls_block_adjoint, L, L★, x0, 𝒯, N::Int) # TODO: use factorizisation!!!
     as = ntuple(_ -> _randn(x0), N)
     bs = ntuple(_ -> _randn(x0), N)
     cs = zeros(𝒯, N, N)
@@ -81,12 +81,32 @@ function _get_kernel_basis_1d_from_bls(L, L★, bls, bls_adjoint, x0, 𝒯, scal
     a = _randn(x0); VI.scale!(a, 1 / scaleζ(a))
     b = _randn(x0); VI.scale!(b, 1 / scaleζ(b))
     (; v, w) = __compute_bordered_vectors_fold(bls, bls_adjoint, L, L★, a, b, VI.zerovector(a), 𝒯)
-    return real.(v), real.(w)
+    return real(v), real(w)
 end
 
-# Compute the right (resp. left) kernel basis `(ζ, ζ★)` of the 1d bifurcation point using
-# the eigensolver, together with the left eigenvalue `λ★`. `ζ` and `ζ_ad` are optional
-# user provided bases for the right / left kernel of `L`, they are recomputed if `nothing`.
+"""Compute the right/left eigenvectors of the 1d kernel of `L` (resp. `L★`) with
+bordered systems. The vectors are returned unscaled."""
+function _get_kernel_pair_from_bls(L, L★, bls, bls_adjoint, a, b, z, 𝒯)
+    q0, _, cv, it = bls(L, a, b, zero(𝒯), z, one(𝒯))
+    ~cv && @debug "[Jordan chain] right eigenvector solve did not converge. it = $it"
+    p1, _, cv, it = bls_adjoint(L★, b, a, zero(𝒯), z, one(𝒯))
+    ~cv && @debug "[Jordan chain] left eigenvector solve did not converge. it = $it"
+    return (; q0, p1)
+end
+
+"""Compute the generalized right/left eigenvectors on top of the kernel pair `(q0, p1)`.
+The vectors are returned unscaled."""
+function _get_generalized_pair_from_bls(L, L★, bls, bls_adjoint, q0, p1, 𝒯)
+    q1, _, cv, it = bls(L, p1, q0, zero(𝒯), q0, zero(𝒯))
+    ~cv && @debug "[Jordan chain] right Jordan vector solve did not converge. it = $it"
+    p0, _, cv, it = bls_adjoint(L★, q0, p1, zero(𝒯), p1, zero(𝒯))
+    ~cv && @debug "[Jordan chain] left Jordan vector solve did not converge. it = $it"
+    return (; q1, p0)
+end
+
+"""Compute the right (resp. left) kernel basis `(ζ, ζ★)` of the 1d bifurcation point using
+the eigensolver, together with the left eigenvalue `λ★`. `ζ` and `ζ_ad` are optional
+user provided bases for the right / left kernel of `L`, they are recomputed if `nothing`"""
 function _get_kernel_basis_1d_from_eigensolver(prob, br, bifpt, L, λ, scaleζ, eigsolver, nev, verbose, 𝒯eigvec, x0, parbif;
                                                ζ = nothing, ζ_ad = nothing, ind_ev = bifpt.ind_ev)
     # corresponding eigenvector, it must be real
@@ -808,7 +828,7 @@ function get_normal_formNd(prob::AbstractBifurcationProblem,
         # compute the basis of the kernel (right / left) using bordered linear systems
         verbose && println("──▶ Compute the kernel basis using a bordered linear system")
         L★ = is_symmetric(prob_vf) ? L : (has_adjoint(prob_vf) ? jacobian_adjoint(prob_vf, x0, parbif) : transpose(L))
-        (; ζs, ζ★s) = __compute_nd_basis_from_bls(bls_block, bls_block_adjoint, L, L★, x0, 𝒯, N)
+        (; ζs, ζ★s) = __get_nd_basis_from_bls(bls_block, bls_block_adjoint, L, L★, x0, 𝒯, N)
         for ζ in ζs; ζ ./= scaleζ(ζ); end
         λ★s = copy(λs)
     end
@@ -1684,6 +1704,80 @@ function get_normal_form1d_maps(prob::AbstractBifurcationProblem,
         return Fold(bp_args...)
     end
 end
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+[Internal] Compute the right/left eigenvectors `(ζ0, ζ★0)` and the generalized
+eigenvectors `(ζ1, ζ★1)` of the jacobian `J` associated with the (double, defective)
+real eigenvalue `λ`. The vectors satisfy
+
+J⋅ζ0 = λ⋅ζ0,   J⋅ζ1 = λ⋅ζ1 + ζ0 (up to a multiple of ζ0),   ⟨ζ★0, ζ0⟩ = 0
+
+using bordered systems solved with `bls` and `bls_adjoint`. `x0` is used to
+allocate the work vectors with the correct container type. For a matrix-free
+jacobian `J`, provide the adjoint operator `Jᵗ`.
+"""
+function _get_jordan_block2(J, x0, λ::𝒯,
+                                      bls::AbstractBorderedLinearSolver = MatrixBLS(),
+                                      bls_adjoint::AbstractBorderedLinearSolver = bls,
+                                      Jᵗ = nothing) where {𝒯 <: Number}
+    z = VI.zerovector(x0, 𝒯)
+
+    a = _randn(z); VI.scale!(a, 1 / LA.norm(a))
+    b = _randn(z); VI.scale!(b, 1 / LA.norm(b))
+
+    Jᵗ = isnothing(Jᵗ) ? adjoint(J) : Jᵗ
+
+    L = ShiftedOperator(; J, a₀ = -λ, a₁ = one(𝒯))
+    L★ = ShiftedOperator(; J = Jᵗ, a₀ = -λ, a₁ = one(𝒯))
+
+    (; q0, p1) = _get_kernel_pair_from_bls(L, L★, bls, bls_adjoint, a, b, z, 𝒯)
+    ζ0 = real(q0)
+    VI.scale!(ζ0, 1 / LA.norm(ζ0))
+    w0 = real(p1)
+    VI.scale!(w0, 1 / LA.norm(w0))
+
+    (; q1, p0) = _get_generalized_pair_from_bls(L, L★, bls, bls_adjoint, ζ0, w0, 𝒯)
+    ζ1 = real(q1)
+    ζ1 .-= LA.dot(ζ0, ζ1) .* ζ0
+    ζ★1 = real(p0)
+
+    μ = LA.dot(ζ0, ζ★1)
+    abs(μ) < 1e-10 && error("We found ⟨ζ0, ζ★1⟩ = $μ ≈ 0. The eigenvector extraction from the bordered system failed.")
+    ζ★0 = VI.scale(w0, 1 / μ)
+    ζ★1 = (ζ★1 .- LA.dot(ζ★1, ζ1) .* ζ★0) ./ μ
+    return ζ0, ζ1, ζ★0, ζ★1
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+[Internal] Compute a complex pair of (right/left) eigenvectors of the jacobian
+`J` for the eigenvalue closest to the (complex) target `λtarget`.
+"""
+function _get_target_eigenvectors_map(J, λtarget::Number;
+                                      eigsolver = DefaultEig(),
+                                      nev = 3,
+                                      Jᵗ = nothing,
+                                      ζ = nothing)
+    𝒯 = typeof(λtarget)
+    Jᵗ = isnothing(Jᵗ) ? adjoint(J) : Jᵗ
+
+    L  = ShiftedOperator(; J, a₀ = -λtarget, a₁ = one(𝒯))
+    L★ = ShiftedOperator(; J = Jᵗ, a₀ = -conj(λtarget), a₁ = one(𝒯))
+
+    if isnothing(ζ)
+        ζ, _ = _get_target_eigenvector_from_eigensolver(L, zero(λtarget), eigsolver; nev)
+    end
+    ζ ./= LA.norm(ζ)
+
+    ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, zero(λtarget), eigsolver; nev)
+    ζ★ ./= VI.inner(ζ, ζ★)
+
+    return ζ, ζ★
+end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 $(TYPEDSIGNATURES)
@@ -1704,9 +1798,12 @@ The normal form reads
 
 # Optional arguments
 - `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver used to compute the Jordan chain
+- `bls_adjoint = bls` bordered linear solver for the adjoint Jordan chain
 """
-function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false)
-    ζ0, ζ1, ζ★0, ζ★1 = _get_generalized_eigenvectors(J, one(VI.scalartype(x0)))
+function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), bls_adjoint = bls)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ0, ζ1, ζ★0, ζ★1 = _get_jordan_block2(J, x0, one(VI.scalartype(x0)), bls, bls_adjoint, Jᵗ)
     return R1_normal_form(prob, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose)
 end
 
@@ -1744,9 +1841,12 @@ The normal form reads
 
 # Optional arguments
 - `verbose` bool to print information
+- `bls = MatrixBLS()` bordered linear solver used to compute the Jordan chain
+- `bls_adjoint = bls` bordered linear solver for the adjoint Jordan chain
 """
-function R2_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
-    ζ0, ζ1, ζ★0, ζ★1 = _get_generalized_eigenvectors(J, -one(VI.scalartype(x0)))
+function R2_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), bls_adjoint = bls)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ0, ζ1, ζ★0, ζ★1 = _get_jordan_block2(J, x0, -one(VI.scalartype(x0)), bls, bls_adjoint, Jᵗ)
     return R2_normal_form(prob, x0, parbif, J, ζ0, ζ1, ζ★0, ζ★1, ls; verbose)
 end
 
@@ -1798,9 +1898,12 @@ The normal form reads
 # Optional arguments
 - `verbose` bool to print information
 - `bls = MatrixBLS()` bordered linear solver, used to solve a bordered system with the singular jacobian
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpair
+- `nev = 3` number of eigenvalues requested from `eigsolver`
 """
-function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
-    ζ, ζ★ = _get_target_eigenvectors_map(J, exp(im * convert(VI.scalartype(x0), 2π / 3)))
+function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ, ζ★ = _get_target_eigenvectors_map(J, exp(im * convert(VI.scalartype(x0), 2π / 3)); eigsolver, nev, Jᵗ)
     return R3_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
 end
 
@@ -1850,9 +1953,12 @@ The normal form reads
 
 # Optional arguments
 - `verbose` bool to print information
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpair
+- `nev = 3` number of eigenvalues requested from `eigsolver`
 """
-function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
-    ζ, ζ★ = _get_target_eigenvectors_map(J, im)
+function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, eigsolver = DefaultEig(), nev = 3)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ, ζ★ = _get_target_eigenvectors_map(J, im * one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     return R4_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose)
 end
 
@@ -1906,9 +2012,12 @@ of the degenerate (generalized) period doubling normal form. At a GPD point, one
 # Optional arguments
 - `verbose` bool to print information
 - `bls = MatrixBLS()` bordered linear solver, used to solve a bordered system with the singular jacobian
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpair
+- `nev = 3` number of eigenvalues requested from `eigsolver`
 """
-function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
-    ζ, ζ★ = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ, ζ★ = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ = real(ζ); ζ★ = real(ζ★)
     return GPD_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
 end
@@ -1946,6 +2055,36 @@ function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ
     verbose && println("──▶ c = ", c)
     return GPD(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; b, c), type = :GPD)
 end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+[Internal] Compute the complex pair of (right/left) eigenvectors of the jacobian
+`J` associated with the eigenvalues closest to the unit circle among those with a
+nonzero imaginary part, normalized with `LA.norm(ζ) = 1` and `VI.inner(ζ, ζ★) = 1`.
+For a matrix-free `J`, provide an iterative `eigsolver` and the adjoint operator
+`Jᵗ`, or pass the target multiplier `λtarget`.
+"""
+function _get_ns_eigenvectors_map(J;
+                                  eigsolver = DefaultEig(),
+                                  nev = 6,
+                                  Jᵗ = nothing,
+                                  λtarget = nothing)
+    if isnothing(λtarget)
+        λs, evs, cv, _ = eigsolver(J, nev)
+        ~cv && @warn "The eigensolver did not converge while computing the Neimark-Sacker pair."
+        inds = findall(v -> abs(imag(v)) > 1e-3, λs)
+        isempty(inds) && error("No complex eigenvalue found. The jacobian does not have a Neimark-Sacker eigenpair.")
+        i = inds[argmin(abs.(abs.(λs[inds]) .- 1))]
+        λtarget = λs[i]
+        ζ = geteigenvector(eigsolver, evs, i)
+        if imag(λtarget) < 0
+            λtarget = conj(λtarget)
+            ζ = conj.(ζ)
+        end
+        return _get_target_eigenvectors_map(J, λtarget; eigsolver, nev, Jᵗ, ζ)
+    end
+    return _get_target_eigenvectors_map(J, λtarget; eigsolver, nev, Jᵗ)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -1970,11 +2109,14 @@ y → -y + x⋅y.
 # Optional arguments
 - `verbose` bool to print information
 - `bls = MatrixBLS()` bordered linear solver
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpairs
+- `nev = 3` number of eigenvalues requested from `eigsolver`
 """
-function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS())
-    ζ0, ζ★0 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)))
+function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ0, ζ★0 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ0 = real.(ζ0); ζ★0 = real.(ζ★0)
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real.(ζ1); ζ★1 = real.(ζ★1)
     return FoldFlip_normal_form(prob, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose, bls)
 end
@@ -2038,11 +2180,15 @@ complex conjugate eigenvalues `exp(±iθ)` on the unit circle.
 # Optional arguments
 - `verbose` bool to print information
 - `bls = MatrixBLS()` bordered linear solver
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpairs
+- `nev = 6` number of eigenvalues requested from `eigsolver`
+- `λtarget = nothing` target Neimark-Sacker multiplier, useful for matrix-free computations
 """
-function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS())
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)))
+function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 6, λtarget = nothing)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real(ζ1); ζ★1 = real(ζ★1)
-    ζ, ζ★ = _get_ns_eigenvectors_map(J)
+    ζ, ζ★ = _get_ns_eigenvectors_map(J; eigsolver, nev, Jᵗ, λtarget)
     return FoldNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose, bls)
 end
 
@@ -2125,11 +2271,15 @@ z → eⁱᶿ⋅z + c⋅x²⋅z + d⋅z⋅|z|²,
 
 # Optional arguments
 - `verbose` bool to print information
+- `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpairs
+- `nev = 6` number of eigenvalues requested from `eigsolver`
+- `λtarget = nothing` target Neimark-Sacker multiplier, useful for matrix-free computations
 """
-function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false)
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)))
+function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, eigsolver = DefaultEig(), nev = 6, λtarget = nothing)
+    Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
+    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real(ζ1); ζ★1 = real(ζ★1)
-    ζ, ζ★ = _get_ns_eigenvectors_map(J)
+    ζ, ζ★ = _get_ns_eigenvectors_map(J; eigsolver, nev, Jᵗ, λtarget)
     return PDNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose)
 end
 

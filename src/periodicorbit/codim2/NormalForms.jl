@@ -8,6 +8,9 @@ function get_normal_form(prob::AbstractBifurcationProblem,
                         scaleζ = norm,
                         autodiff = false,
                         δ = getdelta(prob),
+                        bls = MatrixBLS(),
+                        bls_adjoint = bls,
+                        prm = Val(false),
                         k...
                     )
     bifpt = br.specialpoint[id_bif]

@@ -142,22 +142,12 @@ end
     branch_point_normal_form(pbwrap, bp0, (ζ, ζs, ζ₀), optn, bifpt.τ; verbose, nev, kwargs_nf...)
 end
 
-@views function _get_spectral_basis_prm_bp(dΠ::AbstractMatrix, verbose)
+function _get_spectral_basis_prm_bp(dΠ::AbstractMatrix, verbose)
     # the spectrum of  M is {1,1,...} (M is the Monodromy matrix)
     # the spectrum of dΠ is {1,0,...}
-    F  = LA.eigen(dΠ)
-    ind = argmin(abs.(F.values .- 1))
-    λ₁ = F.values[ind] # λ₁ ≈ 1
-    verbose && println("├─── [PRM] eigenvalue closest to 1 is ", λ₁)
-    # get the scalar products
-    ev = F.vectors[:, ind]
-    Fp = LA.eigen(dΠ')
-    indp = argmin(abs.(Fp.values .- λ₁)) # eigenvalue closest to λ₁
-    ev★ = Fp.vectors[:, indp]
-    # normalize eigenvectors
-    ev ./= sqrt(LA.dot(ev, ev))
-    ev★ ./= LA.dot(ev★, ev)
-    return (;ev, ev★)
+    ev, ev★ = _get_target_eigenvectors_map(dΠ, one(real(eltype(dΠ))))
+    verbose && println("├─── [PRM] eigenvalue closest to 1 is ", LA.dot(ev★, dΠ * ev))
+    return (; ev, ev★)
 end
 
 function branch_point_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting },

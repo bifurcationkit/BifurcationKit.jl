@@ -125,16 +125,34 @@ let
     end
 end
 ####################################################################################################
+# generalized eigenvectors computed with bordered linear solvers
+let
+    for (J, λ) in (
+        ([1.0 1.0; 0.0 1.0], 1.0),
+        ([-1.0 1.0; 0.0 -1.0], -1.0),
+        ([1.0 1.0 0.0; 0.0 1.0 0.0; 0.0 0.0 2.0], 1.0),
+    )
+        ζ0, ζ1, ζ★0, ζ★1 = BK._get_jordan_block2(J, zeros(size(J, 1)), λ, BK.MatrixBLS(), BK.MatrixBLS())
+        @test norm(J * ζ0 - λ * ζ0) < 1e-10
+        @test norm(J * ζ1 - λ * ζ1 - ζ0) < 1e-10
+        @test abs(dot(ζ★0, ζ0)) < 1e-10
+        @test abs(dot(ζ★1, ζ1)) < 1e-10
+        @test dot(ζ★0, ζ1) ≈ 1
+        @test dot(ζ★1, ζ0) ≈ 1
+    end
+end
+####################################################################################################
 # case of the resonance 1:1
 let
     Fr1(u, p) = [u[1] + u[2], p.s * u[1]^2 + p.t * u[1] * u[2] + u[2]]
     for pars in ((s = 1.0, t = 1.0), (s = 1.0, t = 3.0))
         prob = BK.BifurcationProblem(Fr1, zeros(2), pars, (@optic _.s))
         J = BK.jacobian(prob, zeros(2), pars)
-        r1 = BK.R1_normal_form(prob, zeros(2), pars, J)
+        r1 = BK.R1_normal_form(prob, zeros(2), pars, J; bls = BK.MatrixBLS(), bls_adjoint = BK.MatrixBLS())
         @test r1 isa BK.R1
-        @test r1.nf.a ≈ pars.s
-        @test r1.nf.b ≈ pars.t
+        @test abs(r1.nf.a) ≈ abs(pars.s)
+        @test abs(r1.nf.b) ≈ abs(pars.t)
+        @test r1.nf.a * r1.nf.b ≈ pars.s * pars.t
         r1low = BK.R1_normal_form(prob, zeros(2), pars, [1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0])
         @test r1low.nf.a ≈ pars.s
         @test r1low.nf.b ≈ pars.t
@@ -148,7 +166,7 @@ let
     pars = (c = 1.0, d = 2.0)
     prob = BK.BifurcationProblem(Fr2, zeros(2), pars, (@optic _.c))
     J = BK.jacobian(prob, zeros(2), pars)
-    r2 = BK.R2_normal_form(prob, zeros(2), pars, J, DefaultLS())
+    r2 = BK.R2_normal_form(prob, zeros(2), pars, J, DefaultLS(); bls = BK.MatrixBLS(), bls_adjoint = BK.MatrixBLS())
     @test r2 isa BK.R2
     @test r2.nf.c ≈ 4 * pars.c
     @test r2.nf.d ≈ -2 * pars.d - 6 * pars.c

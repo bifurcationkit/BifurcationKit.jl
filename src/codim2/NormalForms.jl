@@ -668,14 +668,8 @@ function bogdanov_takens_normal_form(𝐏𝐛,
     end
 
     zerov = real.(𝐌𝐚.zero)
-    q0, _, cv, it = bls(L, vl, vr, zero(𝒯), zerov, one(𝒯))
-    ~cv && @debug "[BT basis] Linear solver for J  did not converge. it = $it"
-    p1, _, cv, it = bls_adjoint(Lᵗ, vr, vl, zero(𝒯), zerov, one(𝒯))
-    ~cv && @debug "[BT basis] Linear solver for J' did not converge. it = $it"
-    q1, _, cv, it = bls(L, p1, q0, zero(𝒯), q0,    zero(𝒯))
-    ~cv && @debug "[BT basis] Linear solver for J  did not converge. it = $it"
-    p0, _, cv, it = bls_adjoint(Lᵗ, q0, p1, zero(𝒯), p1,    zero(𝒯))
-    ~cv && @debug "[BT basis] Linear solver for J' did not converge. it = $it"
+    (; q0, p1) = _get_kernel_pair_from_bls(L, Lᵗ, bls, bls_adjoint, vl, vr, zerov, 𝒯)
+    (; q1, p0) = _get_generalized_pair_from_bls(L, Lᵗ, bls, bls_adjoint, q0, p1, 𝒯)
 
     # we want
     # A⋅q0 = 0, A⋅q1 = q0
