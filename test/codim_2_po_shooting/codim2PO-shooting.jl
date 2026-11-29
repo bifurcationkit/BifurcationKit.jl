@@ -103,7 +103,6 @@ pd_po_sh = continuation(brpo_pd_sh, 1, (@optic _.b0), opts_posh_pd;
         start_with_eigen = false,
         bothside = Val(true),
         callback_newton = BK.cbMaxNorm(1),
-        recordspo...,
         )
 
 _pdma = pd_po_sh.prob
@@ -149,7 +148,6 @@ ns_po_sh = continuation(brpo_ns, 1, (@optic _.ϵ), opts_posh_ns;
         normC = norminf,
         bothside = Val(false),
         callback_newton = BK.cbMaxNorm(1),
-        recordspo...,
         )
 @test ns_po_sh.kind isa BK.NSPeriodicOrbitCont
 BK.getprob(ns_po_sh)

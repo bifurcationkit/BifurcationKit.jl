@@ -386,7 +386,7 @@ function newton_hopf(prob,
 
         # computation of adjoint eigenvector
         L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, xₕ, par)
-        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), options.eigsolver; nev)
+        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(options); nev)
         ζ★ ./= dot_with_mass(ζ★, Mass, ζ)
     else
         (; ζ, ζad) = _init_hopf_vectors_minaug(prob, xₕ, par, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normN)
@@ -408,7 +408,7 @@ function newton_hopf(br::AbstractBranchResult, ind_hopf::Int;
     if isempty(br.eig[bifpt.idx].eigenvecs)
         error("You must save the eigenvectors for this to work.")
     end
-    ζ = geteigenvector(options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
+    ζ = geteigenvector(geteigensolver(options), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
     return newton_hopf(prob, guessₕ, getparams(br), options; nev = getcontparams(br).nev, ζ, kw...)
 end
 
@@ -567,7 +567,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     𝐇.GH = one(eTb)
 
     # eigen solver
-    eigsolver = HopfEig(getsolver(get_newton_options(opt_hopf_cont).eigsolver), prob_hopf)
+    eigsolver = HopfEig(getsolver(geteigensolver(opt_hopf_cont)), prob_hopf)
 
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events

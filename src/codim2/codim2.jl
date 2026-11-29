@@ -552,7 +552,7 @@ function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
         ζstar = pred.EigenVecAd(ds)
         # put back original options
         @reset optionsCont.newton_options.eigsolver =
-                getsolver(get_newton_options(optionsCont).eigsolver)
+                getsolver(geteigensolver(optionsCont))
         @reset optionsCont.newton_options.linsolver = prob_ma.linsolver
 
         branch = continuation_hopf(prob_vf, alg,
@@ -581,7 +581,7 @@ function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
         ζstar = pred.EigenVecAd(ds) |> real
         # put back original options
         @reset optionsCont.newton_options.eigsolver =
-                getsolver(get_newton_options(optionsCont).eigsolver)
+                getsolver(geteigensolver(optionsCont))
         @reset optionsCont.newton_options.linsolver = prob_ma.linsolver
 
         branch = continuation_fold(prob_vf, alg,

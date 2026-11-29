@@ -312,7 +312,7 @@ function get_normal_form1d(prob::AbstractBifurcationProblem,
     verbose && println("├─ smallest eigenvalue at bifurcation = ", λ)
 
     if start_with_eigen_type
-        ζ, ζ★, λ★ = _get_kernel_basis_1d_from_eigensolver(prob, br, bifpt, L, λ, scaleζ, options.eigsolver, nev, verbose, 𝒯eigvec, x0, parbif; ζ, ζ_ad)
+        ζ, ζ★, λ★ = _get_kernel_basis_1d_from_eigensolver(prob, br, bifpt, L, λ, scaleζ, geteigensolver(options), nev, verbose, 𝒯eigvec, x0, parbif; ζ, ζ_ad)
     else
         # compute the (right / left) basis vectors of the kernel using a bordered linear system
         L★ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(L)
@@ -776,14 +776,14 @@ function get_normal_formNd(prob::AbstractBifurcationProblem,
             if haseigenvector(br) == false # are the eigenvector saved in the branch?
                 @info "No eigenvector recorded, computing them on the fly..."
                 # we recompute the eigen-elements if there were not saved during the computation of the branch
-                _λ, _ev, _ = options.eigsolver(L, max(nev, max(nev, length(rightEv))))
+                _λ, _ev, _ = geteigensolver(options)(L, max(nev, max(nev, length(rightEv))))
                 verbose && (println("──▶ (λs, λs (recomputed)) = "); display(hcat(rightEv, _λ[eachindex(rightEv)])))
                 if norm(_λ[eachindex(rightEv)] - rightEv, Inf) > getcontparams(br).tol_stability
                     @warn "We did not find the correct eigenvalues (see 1st col).\nWe found the eigenvalues displayed in the second column:\n $(display(hcat(rightEv, _λ[eachindex(rightEv)]))).\n Difference between the eigenvalues:" display(_λ[eachindex(rightEv)] - rightEv)
                 end
-                ζs = convert(Vector{𝒯eigvec}, [_copy(geteigenvector(options.eigsolver, _ev, ii)) for ii in indev-N+1:indev])
+                ζs = convert(Vector{𝒯eigvec}, [_copy(geteigenvector(geteigensolver(options), _ev, ii)) for ii in indev-N+1:indev])
             else
-                ζs = convert(Vector{𝒯eigvec}, [_copy(geteigenvector(options.eigsolver, br.eig[bifpt.idx].eigenvecs, ii)) for ii in indev-N+1:indev])
+                ζs = convert(Vector{𝒯eigvec}, [_copy(geteigenvector(geteigensolver(options), br.eig[bifpt.idx].eigenvecs, ii)) for ii in indev-N+1:indev])
             end
         end
 
@@ -801,7 +801,7 @@ function get_normal_formNd(prob::AbstractBifurcationProblem,
                 ζ★s = _copy.(ζs)
             else
                 L★ = is_symmetric(prob_vf) ? L : (has_adjoint(prob_vf) ? jacobian_adjoint(prob_vf, x0, parbif) : transpose(L))
-                ζ★s, λ★s = _get_target_eigenvectors_nd_from_eigensolver(L★, conj.(λs), options.eigsolver; nev, verbose)
+                ζ★s, λ★s = _get_target_eigenvectors_nd_from_eigensolver(L★, conj.(λs), geteigensolver(options); nev, verbose)
             end
         end
     else
@@ -1202,11 +1202,11 @@ function hopf_normal_form(prob::AbstractBifurcationProblem,
 
     # right eigenvector
     ζ = if haseigenvector(br) 
-            _copy(geteigenvector(options.eigsolver, eig_data.eigenvecs, bifpt.ind_ev))
+            _copy(geteigenvector(geteigensolver(options), eig_data.eigenvecs, bifpt.ind_ev))
         else
             if start_with_eigen_type
                 # we recompute the eigen-elements if there were not saved during the computation of the branch
-                _get_target_eigenvector_from_eigensolver(L, λ, options.eigsolver; nev, verbose)[1]
+                _get_target_eigenvector_from_eigensolver(L, λ, geteigensolver(options); nev, verbose)[1]
             else
                 nothing
             end
@@ -1243,7 +1243,7 @@ function hopf_normal_form(prob::AbstractBifurcationProblem,
     # left eigen-elements
     L★ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(L)
     if start_with_eigen_type
-        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), options.eigsolver; nev, verbose)
+        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(options); nev, verbose)
     else
         _tmp_vector_complex =  VI.scale(_copy(x0), one(Complex{VI.scalartype(x0)}))
         a = _randn(_tmp_vector_complex); VI.scale!(a, 1 / scaleζ(a))
@@ -1574,19 +1574,19 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
     # right eigenvector
     if haseigenvector(br) == false
         # we recompute the eigen-elements if there were not saved during the computation of the branch
-        _λ, _ev, _ = options.eigsolver(L, bifpt.ind_ev + 2)
+        _λ, _ev, _ = geteigensolver(options)(L, bifpt.ind_ev + 2)
         if ~(_λ[bifpt.ind_ev] ≈ λ)
             error("We did not find the correct eigenvalue $λ. We found $(_λ).\nIf you use aBS, pass a higher `nev` (number of eigenvalues) to be computed. Currently it is `nev` = $nev")
         end
-        ζ = geteigenvector(options.eigsolver, _ev, bifpt.ind_ev)
+        ζ = geteigenvector(geteigensolver(options), _ev, bifpt.ind_ev)
     else
-        ζ = copy(geteigenvector(options.eigsolver ,br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
+        ζ = copy(geteigenvector(geteigensolver(options), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
     end
     ζ ./= scaleζ(ζ)
 
     # left eigen-elements
     L★ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(L)
-    ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), options.eigsolver; nev, verbose)
+    ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(options); nev, verbose)
 
     # check that λ★ ≈ conj(λ)
     abs(λ + λ★) > 1e-2 && @warn "We did not find the left eigenvalue for the Neimark-Sacker point to be very close to the imaginary part:\nλ ≈ $λ,\nλ★ ≈ $λ★?\n You can perhaps increase the (argument) number of computed eigenvalues, the number is `nev` = $nev."

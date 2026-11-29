@@ -78,7 +78,7 @@ function cusp_normal_form(𝐏𝐛,
         # note that 𝒯eigvec is the type of the states of the MA branch (a BorderedArray) while
         # the equilibrium states / kernel vectors are of type `typeof(x0)`
         ζ, ζ★, λ★ = _get_kernel_basis_1d_from_eigensolver(prob_vf, br, bifpt, L, λ, scaleζ,
-                                                          getsolver(options.eigsolver), nev, verbose,
+                                                          getsolver(geteigensolver(options)), nev, verbose,
                                                           typeof(x0), x0, parbif; ind_ev)
     else
         # compute the (right / left) basis vectors of the kernel using a bordered linear system
@@ -622,7 +622,7 @@ function bogdanov_takens_normal_form(𝐏𝐛,
     L = jacobian(prob_vf, x0, parbif)
 
     # and corresponding eigenvectors
-    eigsolver = getsolver(optionsN.eigsolver)
+    eigsolver = getsolver(geteigensolver(optionsN))
     Lᵗ = has_adjoint(prob_vf) ? jacobian_adjoint(prob_vf, x0, parbif) : transpose(L)
 
     if start_with_eigen_type
@@ -778,11 +778,11 @@ function bautin_normal_form(𝐏𝐛::HopfMAProblem,
     if haseigenvector(br) == false
         # we recompute the eigen-elements if there were not saved during the computation of the branch
         verbose && @info "Recomputing eigenvector on the fly"
-        ζ, _λ0 = _get_target_eigenvector_from_eigensolver(L, λ, optionsN.eigsolver.eigsolver; nev, verbose)
+        ζ, _λ0 = _get_target_eigenvector_from_eigensolver(L, λ, getsolver(geteigensolver(optionsN)); nev, verbose)
     else
         _λ = br.eig[bifpt.idx].eigenvals
         _ind = argmin(abs.(_λ .- λ))
-        ζ = _copy(geteigenvector(optionsN.eigsolver, br.eig[bifpt.idx].eigenvecs, _ind))
+        ζ = _copy(geteigenvector(geteigensolver(optionsN), br.eig[bifpt.idx].eigenvecs, _ind))
         _λ0 = _λ[_ind]
     end
     ζ ./= scaleζ(ζ)
@@ -790,7 +790,7 @@ function bautin_normal_form(𝐏𝐛::HopfMAProblem,
     # left eigen-elements
     L★ = has_adjoint(prob_vf) ? jacobian_adjoint(prob_vf, x0, parbif) : adjoint(L)
     if start_with_eigen_type
-        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(_λ0), optionsN.eigsolver.eigsolver; nev, verbose)
+        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, conj(_λ0), getsolver(geteigensolver(optionsN)); nev, verbose)
     else
         # compute the eigenvectors using a bordered linear system
         a = _randn(ζ); VI.scale!(a, 1 / scaleζ(a))
@@ -1172,7 +1172,7 @@ function zero_hopf_normal_form(𝐏𝐛,
 
         # right eigenvectors (null q0 + imaginary q1) via the eigensolver
         ζs, σs = _get_target_eigenvectors_nd_from_eigensolver(L,
-                       [zero(𝒯), Complex(0, ωh)], optionsN.eigsolver.eigsolver; nev, verbose)
+                       [zero(𝒯), Complex(0, ωh)], getsolver(geteigensolver(optionsN)); nev, verbose)
         q0, q1 = ζs[1], ζs[2]
         λ0, λI = σs[1], σs[2]
 
@@ -1187,7 +1187,7 @@ function zero_hopf_normal_form(𝐏𝐛,
 
         # left eigen-elements
         p0s, λ★s = _get_target_eigenvectors_nd_from_eigensolver(L★,
-                        [conj(λ0), conj(λI)], optionsN.eigsolver.eigsolver; nev, verbose)
+                        [conj(λ0), conj(λI)], getsolver(geteigensolver(optionsN)); nev, verbose)
         p0, p1 = p0s[1], p0s[2]
         λ★, λ★1 = λ★s[1], λ★s[2]
     else
@@ -1591,12 +1591,12 @@ function hopf_hopf_normal_form(𝐏𝐛,
         if true#haseigenvector(br) == false
             # we recompute the eigen-elements if there were not saved during the computation of the branch
             verbose && @info "Recomputing eigenvector on the fly"
-            _λ, _ev, _ = optionsN.eigsolver.eigsolver(L, nev)
+            _λ, _ev, _ = getsolver(geteigensolver(optionsN))(L, nev)
             _ind0, _indIm, λ1, λ2 = _extract_hopf_hopf_eigenpairs(_λ, ω0)
             verbose && @info "The first eigenvalue  is $(λ1), ω0 = $ω0"
-            q1 = geteigenvector(optionsN.eigsolver, _ev, _ind0)
+            q1 = geteigenvector(geteigensolver(optionsN), _ev, _ind0)
             verbose && @info "The second eigenvalue is $(λ2)"
-            q2 = geteigenvector(optionsN.eigsolver, _ev, _indIm)
+            q2 = geteigenvector(geteigensolver(optionsN), _ev, _indIm)
         else
             error("Case not handled yet. Please open an issue on the website of BifurcationKit.jl")
         end
@@ -1624,14 +1624,14 @@ function hopf_hopf_normal_form(𝐏𝐛,
         ω1 = imag(λ1); ω2 = imag(λ2);
 
         # left eigen-elements
-        p1, λ★1 = _get_target_eigenvector_from_eigensolver(L★, conj(λ1), optionsN.eigsolver.eigsolver; nev, verbose)
-        p2, λ★2 = _get_target_eigenvector_from_eigensolver(L★, conj(λ2), optionsN.eigsolver.eigsolver; nev, verbose)
+        p1, λ★1 = _get_target_eigenvector_from_eigensolver(L★, conj(λ1), getsolver(geteigensolver(optionsN)); nev, verbose)
+        p2, λ★2 = _get_target_eigenvector_from_eigensolver(L★, conj(λ2), getsolver(geteigensolver(optionsN)); nev, verbose)
     else
         # compute the basis of the kernel using bordered linear systems
         verbose && println("──▶ Compute the kernel basis using a bordered linear system")
         # the frequencies of the two Hopf pairs: ω0 is stored in the special point, the
         # second one is recovered from the eigenvalues (only the eigenvalues are computed)
-        _λ, _, _ = optionsN.eigsolver.eigsolver(L, nev)
+        _λ, _, _ = getsolver(geteigensolver(optionsN))(L, nev)
         _ind0, _indIm, λ1, λ2 = _extract_hopf_hopf_eigenpairs(_λ, ω0)
         if imag(λ1) < 0; λ1 = conj(λ1); end
         if imag(λ2) < 0; λ2 = conj(λ2); end

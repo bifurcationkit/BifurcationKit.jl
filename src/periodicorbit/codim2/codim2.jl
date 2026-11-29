@@ -231,7 +231,7 @@ function continuation(br::AbstractResult{Tkind, Tprob},
                 nev = options_cont.nev,
                 normal_form_kwargs...)
     cont_params = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
-    @reset cont_params.newton_options.eigsolver = getsolver(get_newton_options(cont_params).eigsolver)
+    @reset cont_params.newton_options.eigsolver = getsolver(geteigensolver(cont_params))
     return _continuation(nf, br, cont_params, disc; kwargs...)
 end
 
@@ -325,7 +325,7 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
             alg = getalg(br),
             δp = nothing, ampfactor::Real = 1,
             Teigvec = _getvectortype(br),
-            eigsolver = FloquetQaD(getsolver(get_newton_options(_contParams).eigsolver)),
+                        eigsolver = FloquetQaD(getsolver(geteigensolver(_contParams))),
             bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
             record_from_solution = nothing,
             plot_solution = nothing,
@@ -437,7 +437,7 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
                         alg = getalg(br),
                         δp = nothing, ampfactor::Real = 1,
                         Teigvec = _getvectortype(br),
-                        eigsolver = FloquetQaD(getsolver(get_newton_options(_contParams).eigsolver)),
+            eigsolver = FloquetQaD(getsolver(geteigensolver(_contParams))),
                         bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
                         record_from_solution = nothing,
                         plot_solution = nothing,

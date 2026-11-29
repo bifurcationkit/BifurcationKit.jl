@@ -255,7 +255,7 @@ function newton_fold(prob,
 
         # computation of the adjoint zero eigenvector
         L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, x₀, par)
-        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, zero(𝒯), options.eigsolver; nev)
+        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, zero(𝒯), geteigensolver(options); nev)
         ζ★ = real.(ζ★)
         ζ★ ./= real(VI.inner(ζ, ζ★)) # it can be useful to enforce real(), like for DDE
     else
@@ -413,7 +413,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     𝐅.CP = one(𝒯)
     𝐅.ZH = 1
 
-    eigensolver = FoldEig(getsolver(get_newton_options(opt_fold_cont).eigsolver), prob_fold)
+    eigensolver = FoldEig(getsolver(geteigensolver(opt_fold_cont)), prob_fold)
 
     # define event for detecting codim 2 bifurcations, couple it with user passed events
     event_user = get(kwargs, :event, nothing)

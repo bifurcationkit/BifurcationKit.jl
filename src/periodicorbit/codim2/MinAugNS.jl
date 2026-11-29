@@ -371,7 +371,7 @@ function continuation_ns(prob, alg::AbstractContinuationAlgorithm,
     𝐍𝐒.R4 = zero(𝒯)
 
     # eigen solver
-    eigsolver = HopfEig(getsolver(get_newton_options(opt_ns_cont).eigsolver), prob_ns)
+    eigsolver = HopfEig(getsolver(geteigensolver(opt_ns_cont)), prob_ns)
 
     # change the plot and record functions
     _kwargs = (;plot_solution = plot_solution)

@@ -350,7 +350,7 @@ function continuation_pd(prob, alg::AbstractContinuationAlgorithm,
     𝐏𝐝.R2  = one(𝒯)
 
     # eigen solver
-    eigsolver = FoldEig(getsolver(get_newton_options(opt_pd_cont).eigsolver), prob_pd)
+    eigsolver = FoldEig(getsolver(geteigensolver(opt_pd_cont)), prob_pd)
 
     # change the plotter
     _kwargs = (record_from_solution = record_from_solution(prob), plot_solution = plot_solution)

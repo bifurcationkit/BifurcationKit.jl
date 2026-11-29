@@ -351,7 +351,7 @@ end
 
 function Base.show(io::IO, br::ContResult{Kind}; comment = "", prefix = " ") where {Kind}
     print(io, prefix * "┌─ Curve type: ")
-    printstyled(io, typeof(br.kind).name.name, comment, "\n", color=:cyan, bold = true)
+    printstyled(io, typeof(getkind(br)).name.name, comment, "\n", color=:cyan, bold = true)
     println(io, prefix * "├─ Number of points: ", length(br.branch))
     print(io, prefix * "├─ Type of vectors: ")
     printstyled(io, _getvectortype(br), color=:cyan, bold = true)
@@ -452,6 +452,8 @@ Return the branche(s) held in a `Branch`. It is either a single [`ContResult`](@
 Base.length(br::Branch) = length(getbranches(br))
 @inline kernel_dimension(br::Branch, ind) = kernel_dimension(_firstbranch(getbranches(br)), ind)
 get_solution(br::Branch, ind) = get_solution(_firstbranch(getbranches(br)), ind)
+get_solx(br::Branch, ind::Int) = get_solx(_firstbranch(getbranches(br)), ind)
+get_solp(br::Branch, ind::Int) = get_solp(_firstbranch(getbranches(br)), ind)
 getprob(br::Branch) = getprob(_firstbranch(getbranches(br)))
 getalg(br::Branch) = getalg(_firstbranch(getbranches(br)))
 getkind(br::Branch) = getkind(getbranches(br))

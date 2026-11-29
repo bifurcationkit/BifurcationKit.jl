@@ -374,7 +374,7 @@ function continuation(discPO::AbstractShootingDiscretization,
                         contParams::ContinuationPar,
                         linear_algo::AbstractBorderedLinearSolver;
                         δ = convert(VI.scalartype(orbitguess), getdelta(discPO)),
-                        eigsolver = FloquetQaD(get_newton_options(contParams).eigsolver),
+                        eigsolver = FloquetQaD(geteigensolver(contParams)),
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...)
