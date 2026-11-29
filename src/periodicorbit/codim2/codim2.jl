@@ -149,6 +149,17 @@ get_wrap_po(𝐌𝐚::FoldMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.
 get_wrap_po(𝐌𝐚::PeriodDoublingMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.prob_vf)
 get_wrap_po(𝐌𝐚::NeimarkSackerMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.prob_vf)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function __get_curve_type_for_show(br::ContResult{ <: AbstractTwoParamPeriodicOrbitCont })
+    name = string(typeof(getkind(br)).name.name)
+    if get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalColl
+        return name * " [Collocation]"
+    elseif get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalSh
+        return name * " [Collocation]"
+    elseif get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalTrap
+        return name * " [Trapeze]"
+    end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 __wrap_po(prob::Collocation, args...) = PeriodicOrbitFunctionalColl(prob, args...)
 __wrap_po(prob::Shooting, args...) = PeriodicOrbitFunctionalSh(prob, args...)
 __wrap_po(prob::Trapeze, args...) = PeriodicOrbitFunctionalTrap(prob, args...)

@@ -10,6 +10,16 @@ abstract type AbstractFiniteDifferencesDiscretization <: AbstractDifferentialDis
 abstract type AbstractShootingDiscretization <: AbstractBoundaryValueDiscretization end
 abstract type AbstractPoincareShootingDiscretization <: AbstractShootingDiscretization end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function __get_curve_type_for_show(br::ContResult{ <: PeriodicOrbitCont })
+    if getprob(br) isa PeriodicOrbitFunctionalColl
+        return "PeriodicOrbitCont [Collocation]"
+    elseif getprob(br) isa PeriodicOrbitFunctionalSh
+        return "PeriodicOrbitCont [Collocation]"
+    elseif getprob(br) isa PeriodicOrbitFunctionalTrap
+        return "PeriodicOrbitCont [Trapeze]"
+    end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function re_make(prob::AbstractDifferentialDiscretization;
                 params = getparams(prob)
                 )

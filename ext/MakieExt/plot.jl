@@ -71,6 +71,21 @@ function plot_stability_segments!(ax,
     return ax
 end
 
+const _axislegends = WeakKeyDict{Any, Any}()
+
+function _refresh_axislegend!(ax)
+    oldlegend = get(_axislegends, ax, nothing)
+    if !isnothing(oldlegend)
+        delete!(oldlegend)
+        delete!(_axislegends, ax)
+    end
+    haslabels = any(p -> haskey(p.attributes, :label) && !isnothing(p.label[]) && !isempty(string(p.label[])), ax.scene.plots)
+    if haslabels
+        _axislegends[ax] = Makie.axislegend(ax; merge = true, unique = true)
+    end
+    return ax
+end
+
 const _PLOT_KWARGS_DOC = """
 # Keyword arguments
 - `vars = nothing`: `Tuple{Symbol, Symbol}` or `Tuple{Int, Int}` selecting the quantities plotted on the horizontal and vertical axes. A `Symbol` refers to a field of `contres.branch` (for example `(:param, :x1)` or `(:param, :period)`) while an `Int` refers to the index of the recorded solution. Defaults to `(:param, _getfirstusertype(contres))`, i.e. the continuation parameter against the first recorded variable; see `get_plot_vars`.
@@ -85,14 +100,14 @@ const _PLOT_KWARGS_DOC = """
 - `plotfold = false`: whether to draw fold points. They are hidden by default.
 - `filterspecialpoints = false`: whether to filter out fold/branch points which are too close to each other to avoid overplotting, see `filter_bifurcations`.
 - `plotcirclesbif = true`: whether special points are drawn as circles. If `false`, points whose location is only a guess (`status == :guess`) are drawn as squares, indicating that they have not been refined by bisection.
-- `putspecialptlegend = true`: whether to add one legend entry per type of special point.
+- `putspecialptlegend = true`: whether to add one legend entry per type of special point. The legend is refreshed after each call so that it remains unique when several branches are plotted.
 - `kw...`: additional attributes forwarded to the Makie plotting functions (`lines!`, `scatter!`, ...), for example `color`, `linewidth`, `linestyle` or `alpha`.
 """
 
 """
 $(TYPEDSIGNATURES)
 
-Add the branch of solutions `contres` to the existing Makie axis `ax`. The axis labels are set according to `vars`.
+Add the branch of solutions `contres` to the existing Makie axis `ax`. The axis labels are set according to `vars`. The legend created by BifurcationKit is refreshed at the end of the call, so plotting several branches results in a single merged legend.
 
 $(_PLOT_KWARGS_DOC)
 
@@ -176,10 +191,9 @@ function plot!(ax1, contres::AbstractResult{Tkind, Tprob};
                 bifpt))
     end
 
-    # add legend for bifurcation points
+    # add legend entries for bifurcation points
     if putspecialptlegend && length(bifpt) >= 1
         bps = unique(x -> x.type, [pt for pt in bifpt if (pt.type != :none && (plotfold || pt.type != :fold))])
-        (length(bps) == 0) && return
         for pt in bps
             scatter!(ax1, 
                     [applytoX(getproperty(contres[pt.idx], ind1))], 
@@ -188,8 +202,8 @@ function plot!(ax1, contres::AbstractResult{Tkind, Tprob};
                     markersize = 10,
                     label = "$(pt.type)")
         end
-        Makie.axislegend(ax1, merge = true, unique = true)
     end
+    _refresh_axislegend!(ax1)
     ax1
 end
 
@@ -267,7 +281,7 @@ Plot the branch(es) of solutions with the Makie backend. This method is only ava
 
 The following dispatch variants are supported:
 - `plot(contres::AbstractBranchResult; kwargs...)` plots a single branch, e.g. a [`ContResult`](@ref) returned by [`continuation`](@ref) or a [`Branch`](@ref).
-- `plot(brs::AbstractBranchResult...; branchlabel = [...], kwargs...)` plots several branches on the same axis and adds a legend.
+- `plot(brs::AbstractBranchResult...; branchlabel = [...], kwargs...)` plots several branches on the same axis and adds a single merged legend.
 - `plot(brdc::DCResult; kwargs...)` plots all the branches computed by deflated continuation.
 - `plot(br::Branch{..., <: Vector{<: ContResult}}; kwargs...)` plots all the branches emanating from a multiple bifurcation point.
 - `plot(bd::BifDiagNode; code = (), level = (-Inf, Inf), kwargs...)` plots the branches stored in a bifurcation diagram, see [`bifurcationdiagram`](@ref). `code` selects a subtree (see [`get_branch`](@ref)) and only branches whose level lies in `level` are drawn.
@@ -331,7 +345,6 @@ function plot(brs::AbstractBranchResult...; branchlabel = ["$i" for i = 1:length
     for (id, contres) in pairs(brs)
         plot!(ax1, contres; branchlabel = branchlabel[id], kP...)
     end
-    Makie.axislegend(ax1, merge = true, unique = true)
     display(fig)
     fig, ax1
 end

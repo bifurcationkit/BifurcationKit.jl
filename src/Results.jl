@@ -348,10 +348,11 @@ function eigenvec(br::AbstractBranchResult, ind::Int, indev::Int)
 end
 
 @inline get_lens_symbol(br::AbstractBranchResult) = get_lens_symbol(getlens(br))
+__get_curve_type_for_show(br::ContResult) = typeof(getkind(br)).name.name
 
 function Base.show(io::IO, br::ContResult{Kind}; comment = "", prefix = " ") where {Kind}
     print(io, prefix * "┌─ Curve type: ")
-    printstyled(io, typeof(getkind(br)).name.name, comment, "\n", color=:cyan, bold = true)
+    printstyled(io, __get_curve_type_for_show(br), comment, "\n", color=:cyan, bold = true)
     println(io, prefix * "├─ Number of points: ", length(br.branch))
     print(io, prefix * "├─ Type of vectors: ")
     printstyled(io, _getvectortype(br), color=:cyan, bold = true)
