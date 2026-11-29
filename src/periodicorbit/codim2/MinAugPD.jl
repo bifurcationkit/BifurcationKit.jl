@@ -15,11 +15,6 @@ end
 function apply_jacobian_period_doubling(pb, x, par, dx, _transpose = false)
     if _transpose == false
         # TODO THIS CASE IS NOT REALLY USED
-        # if hasJvp(pb)
-        #  return jvp(pb, x, par, dx)
-        # else
-        #  return apply(jacobian_period_doubling(pb, x, par), dx)
-        # end
         @error("Please report to the website of BifurcationKit")
     else
         # if matrix-free:
@@ -108,10 +103,10 @@ function _get_bordered_terms(𝐏𝐝::PeriodDoublingMinimallyAugmentedFormulati
     ################### computation of σx σp ####################
     dₚF = minus(residual(POWrap, x, set(par, lens, p + ϵₚ)),
                 residual(POWrap, x, set(par, lens, p - ϵₚ)))
-    LA.rmul!(dₚF, 𝒯(1 / (2ϵₚ)))
+    VI.scale!(dₚF, 𝒯(1 / (2ϵₚ)))
     dJvdp = minus(apply(jacobian_period_doubling(POWrap, x, set(par, lens, p + ϵⱼ)), v),
                   apply(jacobian_period_doubling(POWrap, x, set(par, lens, p - ϵⱼ)), v));
-    LA.rmul!(dJvdp, 𝒯(1/(2ϵⱼ)))
+    VI.scale!(dJvdp, 𝒯(1/(2ϵⱼ)))
     σₚ = -LA.dot(w, dJvdp)
 
     return (;JPD, JPD★, dₚF, σₚ, δ, ϵₜ, ϵₓ, v, w, par0, dJvdp, itv, itw)
@@ -167,18 +162,23 @@ function PDMALinearSolver(x, p::𝒯, 𝐏𝐝::PeriodDoublingMinimallyAugmented
 
     if has_hessian(𝐏𝐝) == false || 𝐏𝐝.usehessian == false
         # We invert the jacobian of the PD problem when the Hessian of x -> F(x, p) is not known analytically.
-        # apply Jacobian adjoint
-        u1 = apply_jacobian_period_doubling(POWrap, x .+ ϵₓ .* vcat(v,0), par0, w, true)
-        u2 = apply_jacobian_period_doubling(POWrap, x .- ϵₓ .* vcat(v,0), par0, w, true)
-        σₓ = minus(u2, u1); LA.rmul!(σₓ, 1 / (2ϵₓ))
+        # Apply Jacobian adjoint. Simplified code:
+        # u1 = apply_jacobian_period_doubling(POWrap, x .+ ϵₓ .* vcat(v,0), par0, w, true)
+        # u2 = apply_jacobian_period_doubling(POWrap, x .- ϵₓ .* vcat(v,0), par0, w, true)
+        x1 = __shift_state(x, v, ϵₓ)
+        u1 = apply_jacobian_period_doubling(POWrap, x1, par0, w, true)
+        x2 = __shift_state(x, v, -ϵₓ)
+        u2 = apply_jacobian_period_doubling(POWrap, x2, par0, w, true)
+        σₓ = minus(u2, u1); VI.scale!(σₓ, 1 / (2ϵₓ))
 
         # a bit of a hack
-        xtmp = copy(x); xtmp[end] += ϵₜ
+        xtmp = __shift_period(x, ϵₜ)
         σₜ = (𝐏𝐝(xtmp, p, par0)[end] - 𝐏𝐝(x, p, par0)[end]) / (ϵₜ)
         ########## Resolution of the bordered linear system ########
         # we invert Jpd
         _Jpo = jacobian(POWrap, x, par0)
-        dX, dsig, flag, it = 𝐏𝐝.linbdsolver(_Jpo, dₚF, vcat(σₓ, σₜ), σₚ, rhsu, rhsp)
+        σ_bls = x isa BorderedArray ? BorderedArray(σₓ, σₜ) : vcat(σₓ, σₜ)
+        dX, dsig, flag, it = 𝐏𝐝.linbdsolver(_Jpo, dₚF, σ_bls, σₚ, rhsu, rhsp)
         ~flag && @debug "Linear solver for J did not converge."
     else
         error("WIP. Please select another jacobian method like `AutoDiff()` or `FiniteDifferences()`. You can also pass the option `usehessian = false`.")
@@ -384,10 +384,10 @@ Compute the initial (right and left) eigenvectors `(ζ, ζad)` of the Period-Dou
 # Return
 A named tuple `(; ζ, ζad)` of the normalized right and left eigenvectors, with the normalization `⟨ζ, ζad⟩ = 1`.
 """
-function _init_pd_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
+function _init_pd_vectors_minaug(prob::AbstractPeriodicOrbitProblem, x₀, par₀, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
     u0 = saved_solution(x₀)
-    # a and b are perturbations of the orbit only, without the period
-    u_orb = u0[begin:end-1]
+    # a and b are perturbations of the periodic orbit only, without the period
+    u_orb = u0 isa BorderedArray ? u0.u : u0[begin:end-1]
     # we use a minimally augmented formulation to set the initial vectors
     a = isnothing(a) ? _randn(_copy(u_orb)) : a; VI.scale!(a, 1 / normC(a))
     b = isnothing(b) ? _randn(_copy(u_orb)) : b; VI.scale!(b, 1 / normC(b))
