@@ -8,7 +8,7 @@ end
     return ~(𝒯j <: AbstractJacobianMatrix) || (isnothing(disc.flow.vjp) == false)
 end
 @inline has_jvp(wrap::PeriodicOrbitFunctionalSh) = has_jvp(get_discretization(wrap))
-
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par) where {𝒯p, 𝒯j}
     dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, 1, dx)
 end
@@ -142,6 +142,29 @@ end
 
 function jacobian_adjoint_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, ω)
     dx -> jacobian_adjoint_neimark_sacker_matrix_free(pbwrap, x, par, ω, dx)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# specific test-event function for fold continuation
+function __test_R1_from_fold_shooting(sh::Shooting, v, w)
+    m = get_mesh_size(sh)
+    w1 = get_time_slice(sh, w, m)
+    v1 = get_time_slice(sh, v, 1)
+    return VI.inner(w1, v1)
+end
+
+function test_continuous_event_from_fold(iter::ContIterable{FoldPeriodicOrbitCont, <: FoldMAProblem{<: FoldMinimallyAugmentedFormulation{<: PeriodicOrbitFunctionalSh}}}, state)
+    probma = getprob(iter)
+    𝐅 = get_formulation(probma)
+    zu = getx(state)
+    x = getvec(zu, 𝐅)
+    newpar = getparams(iter, state)
+    J = jacobian(𝐅.prob_vf, x, newpar)
+    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J)
+    (;v, w) = _compute_bordered_vectors(𝐅, J, J★)
+    sh = get_discretization(𝐅.prob_vf)
+    𝐅.CP = getp(state.τ)
+    𝐅.BT = __test_R1_from_fold_shooting(sh, v, w)
+    return 𝐅.BT, 𝐅.CP
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function continuation(br::AbstractResult{Tkind, Tprob}, #TODO same function in PeriodicOrbitCollocation
