@@ -227,9 +227,7 @@ function newton_fold(prob::AbstractBifurcationProblem,
         @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
         usehessian)
 
-    prob_ma, opt_fold = _build_ma_problem(
-        FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, nothing,
-        plot_solution(prob), record_from_solution(prob), options, FoldLinearSolverMinAug())
+    prob_ma, opt_fold = _build_ma_problem(FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, nothing, plot_solution(prob), record_from_solution(prob), options, FoldLinearSolverMinAug())
     return solve(prob_ma, Newton(), opt_fold; normN, kwargs...)
 end
 
@@ -408,9 +406,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     # jacobians for the Fold problem
     # TODO change the name RecordForFold
     record_fold = RecordForFold(record_from_solution, BifurcationKit.record_from_solution(prob))
-    prob_fold, opt_fold_cont = _build_ma_problem(
-        FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, lens2,
-        plot_solution(prob), record_fold, options_cont, FoldLinearSolverMinAug())
+    prob_fold, opt_fold_cont = _build_ma_problem(FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, lens2, plot_solution(prob), record_fold, options_cont, FoldLinearSolverMinAug())
 
     # variables to save call back
     𝐅.BT = one(𝒯)

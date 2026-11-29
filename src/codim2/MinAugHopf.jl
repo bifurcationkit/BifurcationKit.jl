@@ -354,9 +354,7 @@ function newton_hopf(prob,
             # do not change linear solver if user provides it
             @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
             usehessian)
-    prob_h, opt_hopf = _build_ma_problem(
-        HopfMAProblem, 𝐇, jacobian_ma, guessₕ, nothing,
-        plot_solution(prob), record_from_solution(prob), options, HopfLinearSolverMinAug())
+    prob_h, opt_hopf = _build_ma_problem(HopfMAProblem, 𝐇, jacobian_ma, guessₕ, nothing, plot_solution(prob), record_from_solution(prob), options, HopfLinearSolverMinAug())
     return solve(prob_h, Newton(), opt_hopf; normN, kwargs...)
 end
 
@@ -560,9 +558,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
 
     # jacobians for the Hopf problem
     record_hopf = RecordForHopf(record_from_solution, BifurcationKit.record_from_solution(prob_vf))
-    prob_hopf, opt_hopf_cont = _build_ma_problem(
-        HopfMAProblem, 𝐇, jacobian_ma, hopfpointguess, lens2,
-        plot_solution(prob_vf), record_hopf, options_cont, HopfLinearSolverMinAug())
+    prob_hopf, opt_hopf_cont = _build_ma_problem(HopfMAProblem, 𝐇, jacobian_ma, hopfpointguess, lens2, plot_solution(prob_vf), record_hopf, options_cont, HopfLinearSolverMinAug())
 
     # current lyapunov coefficient
     eTb = eltype(Tb)
