@@ -289,19 +289,16 @@ function get_periodic_orbit(sh::Shooting, x::Union{AbstractVector, BorderedArray
 end
 get_periodic_orbit(sh::Shooting, x::Union{AbstractVector, BorderedArray}, p::Real; kode...) = get_periodic_orbit(sh, x, setparam(sh, p); kode...)
 
-function get_po_solution(sh::Shooting, x::AbstractVector, pars; kode...)
+function get_po_solution(sh::Shooting, x::Union{AbstractVector, BorderedArray}, pars; kode...)
     T = getperiod(sh, x)
-    M = get_mesh_size(sh)
-    N = div(length(x) - 1, M)
-    xv = @view x[begin:end-1]
-    xc = reshape(xv, N, M)
+    xc = get_time_slices(sh, x)
     return _get_shooting_solution(sh, xc, T, pars; kode...)
 end
 
-function _get_shooting_solution(sh::Shooting, xc::AbstractMatrix, T, pars; kode...)
+function _get_shooting_solution(sh::Shooting, xc, T, pars; kode...)
     M = get_mesh_size(sh)
     if ~isparallel(sh)
-        sol_ode = [evolve(sh.flow, Val(:Full), xc[:, ii], pars, sh.ds[ii] * T; kode...) for ii in 1:M]
+        sol_ode = [evolve(sh.flow, Val(:Full), _getindex(xc, ii), pars, sh.ds[ii] * T; kode...) for ii in 1:M]
     else # threaded version
         sol_ode = evolve(sh.flow, Val(:Full), xc, pars, sh.ds .* T; kode...)
     end
