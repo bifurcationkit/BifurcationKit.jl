@@ -625,3 +625,309 @@ function _continuation_ns_po(br, ind_bif::Int64, lens2::AllOpticTypes,
         bdlinsolver,
         kind = NSPeriodicOrbitCont())
 end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function continuation(br::AbstractResult{Tkind, Tprob},
+                      ind_bif::Int,
+                      options_cont::ContinuationPar = getcontparams(br);
+                      normal_form_kwargs = (),
+                      kwargs...) where {Tkind <: AbstractTwoParamPeriodicOrbitCont, Tprob <: Union{FoldMAProblem, NSMAProblem, PDMAProblem}}
+    verbose = get(kwargs, :verbosity, 0) > 1 ? true : false
+    verbose && (println("──▶ Considering bifurcation point:"); _show(stdout, br.specialpoint[ind_bif], ind_bif))
+    nf = get_normal_form(getprob(br), br, ind_bif; 
+                nev = options_cont.nev,
+                normal_form_kwargs...)
+    return _continuation(nf, br, options_cont; kwargs...)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(r1::R1PO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = r1.params
+    po = r1.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    pred  = predictor(r1, Val(:NeimarkSacker), _ds; verbose, ampfactor)
+    pred0 = predictor(r1, Val(:NeimarkSacker),   0; verbose, ampfactor)
+
+    lens1, lens2 = r1.lens
+    par = set(par, lens1, pred0.p1 + pred.δp[1])
+    par = set(par, lens2, pred0.p2 + pred.δp[2])
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from R1 bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── R1 params  = ", pred0.params,
+        "\n├─── δp = ", pred.δp,
+        "\n├─── frequency  = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [pred.p1, pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(r2::R2PO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: PDPeriodicOrbitCont, Tprob}
+    par = r2.params
+    po = r2.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    pred = predictor(r2, Val(:NeimarkSacker), _ds; verbose, ampfactor, whichNS)
+
+    lens1, lens2 = r2.lens
+    par = set(par, lens1, pred.p1)
+    par = set(par, lens2, pred.p2)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from R2 bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── R2 params  = ", r2.params,
+        "\n├─── new params = ", pred.params,
+        "\n├─── δp         = ", pred.δp,
+        "\n├─── frequency  = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [pred.p1, pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(pdns::PDNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: PDPeriodicOrbitCont, Tprob}
+    par = pdns.params
+    po = pdns.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = pdns.lens
+    pred = (;ω = pdns.nf.θ, params = par)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from PD-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── PD-NS params = ", pdns.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [_get(par, lens1), pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+
+function _continuation(pdns::PDNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: NSPeriodicOrbitCont, Tprob}
+    par = pdns.params
+    po = pdns.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = pdns.lens
+    pred = (;ω = pdns.nf.θ, params = par)
+    (; ζ, ζad) = _init_pd_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from PD-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── PD-NS params = ", pdns.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_pd(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = PDPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+for (nft, nfk) in [
+        (:FoldPDPO, :PDPeriodicOrbitCont)
+        (:FoldNSPO, :NSPeriodicOrbitCont)
+    ]
+    @eval begin
+        function _continuation(bppo::$nft, br::AbstractResult{Tkind, Tprob},
+                    options_cont::ContinuationPar = getcontparams(br);
+                    alg = getalg(br),
+                    δp = nothing,
+                    ampfactor::Real = 1,
+                    bdlinsolver = MatrixBLS(),
+                    detect_codim2_bifurcation = 0,
+                    kwargs...) where {Tkind <: $nfk, Tprob}
+            par = bppo.params
+            po = bppo.po
+            pbwrap = deepcopy(get_wrap_po(getprob(br)))
+            restore_problem!(pbwrap, po, par)
+            x0 = saved_solution(po)
+
+            verbose = get(kwargs, :verbosity, 0) > 1
+            lens1, lens2 = bppo.lens
+            (; ζ, ζad) = _init_fold_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+            verbose && printstyled(color = :green, "━"^61*
+                "\n┌─ Start branching from $(bppo) bif. point to curve of period-doubling bifurcations of periodic orbits.",
+                "\n├─── Fold-PD params  = ", bppo.params,
+                "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+            pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+            _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+            return continuation_fold(pbwrap, alg,
+                pointguess, par,
+                lens1, lens2,
+                ζ, ζad,
+                _contParams;
+                kwargs...,
+                bdlinsolver,
+                kind = FoldPeriodicOrbitCont())
+        end
+    end
+end
+
+function _continuation(bppo::FoldPDPO, br::AbstractResult{Tkind, Tprob},
+                    options_cont::ContinuationPar = getcontparams(br);
+                    alg = getalg(br),
+                    δp = nothing,
+                    ampfactor::Real = 1,
+                    bdlinsolver = MatrixBLS(),
+                    detect_codim2_bifurcation = 0,
+                    kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = bppo.params
+    po = bppo.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = bppo.lens
+    (; ζ, ζad) = _init_pd_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from $(bppo) bif. point to curve of period-doubling bifurcations of periodic orbits.",
+        "\n├─── Fold-PD params  = ", bppo.params,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_pd(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = PDPeriodicOrbitCont())
+end
+
+function _continuation(bppo::FoldNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = bppo.params
+    po = bppo.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = bppo.lens
+    pred = (;ω = bppo.nf.θ, params = par)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from Fold-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── Fold-NS params = ", bppo.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [_get(par, lens1), pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(bp,
+                       br::AbstractResult{Tkind, Tprob},
+                       ::ContinuationPar = getcontparams(br);
+                       kwargs...) where {Tkind <: AbstractTwoParamPeriodicOrbitCont, Tprob}
+    error("Branch switching from this codim 2 bifurcation point of periodic orbits is not available.")
+end
