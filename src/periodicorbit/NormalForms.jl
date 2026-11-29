@@ -623,12 +623,13 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shoot
                                 verbose = false,
                                 lens = getlens(pbwrap),
                                 δ = getdelta(pbwrap),
+                                jacobian_Π = nothing,
                                 kwargs_nf...)
     sh = get_discretization(pbwrap)
     pars = pd0.params
     period = getperiod(sh, pd0.x0, pars)
     # compute the Poincaré return map, the section is on the first time slice
-    Π = PoincareMap(pbwrap, pd0.x0, pars, optn)
+    Π = PoincareMap(pbwrap, pd0.x0, pars, optn; jacobian = jacobian_Π)
     xₛ = _copy(get_time_slice(sh, Π.po, 1))
 
     # If M is the monodromy matrix and E := x - <x, e>⋅e with e the eigen
@@ -641,23 +642,37 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shoot
     _nrm > optn.tol && @warn "[PD-NF-PRM] Residual seems large = $_nrm"
 
     dΠ = jacobian(Π, xₛ, pars)
-    F = LA.eigen(dΠ)
-
-    ind₋₁ = argmin(abs.(F.values .+ 1))
-    ev₋₁ = F.vectors[:, ind₋₁]
-    F★ = LA.eigen(dΠ')
-    ind₋₁ = argmin(abs.(F★.values .+ 1))
-    ev₋₁★ = F★.vectors[:, ind₋₁]
+    if dΠ isa Matrix
+        F = LA.eigen(dΠ)
+        ind₋₁ = argmin(abs.(F.values .+ 1))
+        ev₋₁ = F.vectors[:, ind₋₁]
+        F★ = LA.eigen(dΠ')
+        ind₋₁★ = argmin(abs.(F★.values .+ 1))
+        ev₋₁★ = F★.vectors[:, ind₋₁★]
+        @debug "[PD-nf-shooting] vp = " F.values[ev₋₁] F★.values[ev₋₁★]
+    else
+        eigsolver = EigKrylovKit(;verbose = 2, tol = convert(VI.scalartype(xₛ), 1e-6), x₀ = _copy(xₛ))
+        values, evecs, = eigsolver(dΠ, nev)
+        @debug "" values
+        ind₋₁ = argmin(abs.(values .+ 1))
+        ev₋₁ = geteigenvector(eigsolver, evecs, ind₋₁)
+        dΠ★ = dx -> d1F_adjoint(Π, xₛ, pars, dx)
+        values★, evecs★, = eigsolver(dΠ★, nev)
+        ind₋₁★ = argmin(abs.(values★ .+ 1))
+        ev₋₁★ = geteigenvector(eigsolver, evecs★, ind₋₁★)
+        @debug "[PD-nf-shooting] vp = " values[ind₋₁] values★[ind₋₁★] values
+    end
 
     # normalize eigenvectors
     ev₋₁ ./= sqrt(VI.inner(ev₋₁, ev₋₁))
     ev₋₁★ ./= VI.inner(ev₋₁, ev₋₁★)
 
-    # careful: we used jacobian for dΠ, so let's use the same here and not finite_differences.
+    # careful: we used jacobian for dΠ, so let's use the same here.
+    jacΠ = jacobian_Π isa MatrixFree ? (x,p)->dx->d1F(Π, x, p, dx).u : (x,p) -> jacobian(Π, x, p)
     probΠ = BifurcationProblem(
             (x,p) -> Π(x,p).u,
             xₛ, pars, lens ;
-            J = (x,p) -> jacobian(Π, x, p),
+            J = jacΠ,
             d2F = (x,p,h1,h2)    -> d2F(Π,x,p,h1,h2).u,
             d3F = (x,p,h1,h2,h3) -> d3F(Π,x,p,h1,h2,h3).u,
             R11 = (x,p,h1) -> BifurcationKit.R11(Π,x,p,h1).u,
@@ -1500,34 +1515,48 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
                                 nev::Int = 3,
                                 verbose = false,
                                 lens = getlens(pbwrap),
+                                jacobian_Π = nothing,
                                 kwargs_nf...)
     sh = get_discretization(pbwrap)
     pars = ns0.params
     period = getperiod(sh, ns0.x0, pars)
     # compute the Poincaré return map, the section is on the first time slice
-    Π = PoincareMap(pbwrap, ns0.x0, pars, optn)
+    Π = PoincareMap(pbwrap, ns0.x0, pars, optn; jacobian = jacobian_Π)
     xₛ = _copy(get_time_slice(sh, Π.po, 1))
 
     _nrm = norminf(Π(xₛ, pars).u - xₛ)
     _nrm > optn.tol && @warn "[NS normal form PRM], residual = $_nrm"
 
     dΠ = jacobian(Π, xₛ, pars)
-    F  = LA.eigen(dΠ)
-
-    ind = argmin(abs.(log.(complex.(F.values)) .- Complex(0, ns0.ω )))
-    ev = F.vectors[:, ind]
-    Fp = LA.eigen(dΠ')
-    indp = argmin(abs.(log.(complex.(Fp.values)) .+ Complex(0, ns0.ω )))
-    evp = Fp.vectors[:, indp]
+    if dΠ isa Matrix
+        F  = LA.eigen(dΠ)
+        ind = argmin(abs.(log.(complex.(F.values)) .- Complex(0, ns0.ω )))
+        ev = F.vectors[:, ind]
+        Fp = LA.eigen(dΠ')
+        indp = argmin(abs.(log.(complex.(Fp.values)) .+ Complex(0, ns0.ω )))
+        evp = Fp.vectors[:, indp]
+    else
+        eigsolver = EigKrylovKit(;verbose = 2, tol = convert(VI.scalartype(xₛ), 1e-6), x₀ = _copy(xₛ))
+        values, evecs, = eigsolver(dΠ, nev)
+        ind = argmin(abs.(log.(complex.(values)) .- Complex(0, ns0.ω )))
+        ev = geteigenvector(eigsolver, evecs, ind)
+        dΠ★ = dx -> d1F_adjoint(Π, xₛ, pars, dx)
+        values★, evecs★, = eigsolver(dΠ★, nev)
+        @debug "" values values★
+        indp = argmin(abs.(log.(complex.(values★)) .+ Complex(0, ns0.ω )))
+        evp = geteigenvector(eigsolver, evecs★, indp)
+        @debug "[NS-nf-shooting] vp = " values[ind] values★[indp] log.(values) ns0.ω
+    end
 
     # normalize eigenvectors
     ev ./= sqrt(VI.inner(ev, ev))
     evp ./= VI.inner(evp, ev)
 
+    jacΠ = jacobian_Π isa MatrixFree ? (x,p)->dx->d1F(Π, x, p, dx).u : (x,p) -> jacobian(Π, x, p) #TODO hack
     probΠ = BifurcationProblem(
             (x,p) -> Π(x,p).u,
             xₛ, pars, lens ;
-            J = (x,p) -> jacobian(Π, x, p),
+            J = jacΠ,
             d2F = (x,p,h1,h2) -> d2F(Π,x,p,h1,h2).u,
             d3F = (x,p,h1,h2,h3) -> d3F(Π,x,p,h1,h2,h3).u,
             R01 = FiniteDifferences(),
