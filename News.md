@@ -15,9 +15,13 @@ All notable changes to this project will be documented in this file (hopefully).
 - add the `R40` / `R50` derivatives of `F` with respect to `x` (fourth and fifth order) to `Jet` / `BifurcationProblem`, with `AutoDiff()` and `FiniteDifferences()` methods; they default to `AutoDiff()`
 - add the optional deflation (`use_deflation = true` by default) to the small-`n` collocation Floquet solver (`FloquetColl`)
 - add Makie plotting methods with docstrings: `plot`/`plot!` of branches, `BifDiagNode` diagrams, eigenvalue diagrams and space-time heatmaps of periodic orbits
+- add the `detailed = Val(false)` mode to the codimension 2 normal forms of periodic orbits, and store the Neimark-Sacker frequencies in the normal form of the fold-Neimark-Sacker, period-doubling/Neimark-Sacker and double Neimark-Sacker bifurcations (`nf.θ` and `nf.θ1, nf.θ2, nf.λ1, nf.λ2`), in both the detailed and simplified modes; the frequency is read from the continuation state (no Poincaré map nor spectrum) when the point lies on a curve of Neimark-Sacker points
+- add the full fold-period-doubling and period-doubling/Neimark-Sacker normal forms of periodic orbits computed with collocation through the Poincaré return map (`get_normal_form(...; prm = Val(true))`); the monodromy and the higher-order derivatives of the collocation Poincaré map are now computed analytically by implicit differentiation of the collocation flow (reusing the shooting formulas), instead of finite differences; complex directions are handled by real multilinear complexification
+- add `poincaré_jvp` and `d1F_adjoint` for shooting Poincaré return maps and support `jacobian_Π = MatrixFree()` in the period-doubling and Neimark-Sacker normal forms, using Krylov eigensolves and matrix-free adjoint actions
 
 ### Fixed
 - fix the `R1` cusp test for collocation and shooting Fold events of periodic orbits (see breaking changes)
+- use generic inner products and time-slice accessors in the shooting period-doubling and Neimark-Sacker normal forms, and read ensemble monodromy states from `ArrayPartition` fields
 - fix the codim 2 bordered solver setup and event labels, and add a dedicated Fold codim 2 event for collocation periodic orbits
 - use `residual!` and `R01!` in continuation correctors to reduce allocations
 - remove the collocation-specific `FoldEig`/`HopfEig` overloads for matrix-based MA problems (they referenced the undefined `_eig_floquet_col`)
