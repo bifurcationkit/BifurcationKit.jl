@@ -107,7 +107,7 @@ end
 function _ns_freq_from_eigen(dΠ)
     λs = Complex.(LA.eigvals(dΠ))
     inds = findall(λ -> abs(imag(λ)) > 1e-6, λs)
-    isempty(inds) && error("Could not find a complex eigenpair for the Neimark-Sacker normal form.")
+    isempty(inds) && error("Could not find a complex eigenpair for the Neimark-Sacker normal form.\nEigenvalues: $(λs)")
     i = inds[argmin(abs.(abs.(λs[inds]) .- 1))]
     return abs(angle(λs[i]))
 end
@@ -388,11 +388,11 @@ function _FoldPD_normal_form_prm_coll(powrap, br, ind_bif;
 
     (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
-    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose, bls, nev)
+    fpd = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose, bls, nev)
 
     # unfolding: x ─▶ μ₁ + (1+μ₂)⋅x + ..., y ─▶ -y + x⋅y
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
-    ζ0, ζ1 = ff.ζ; ζ★0, ζ★1 = ff.ζ★
+    ζ0, ζ1 = fpd.ζ; ζ★0, ζ★1 = fpd.ζ★
     lens1, lens2 = get_lenses(br)
     (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
@@ -403,7 +403,7 @@ function _FoldPD_normal_form_prm_coll(powrap, br, ind_bif;
     μ21 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
     μ22 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
 
-    return FoldPDPO(x0, period, parbif, get_lenses(br), ff.ζ, ff.ζ★, (; ff.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
+    return FoldPDPO(x0, period, parbif, get_lenses(br), fpd.ζ, fpd.ζ★, (; fpd.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
 end
 
 function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
@@ -525,7 +525,8 @@ Solves (I - dΠ)⋅Ψ = -r01
 """
 @inline _solve_shifted_ls_for_prm(dΠ, r01, ls) = ls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), -r01)[1]
 
-"""Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [-r01; 0]
+"""
+Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [-r01; 0]
 which sets the critical component of Ψ to zero (as in the fold normal form of `src/NormalForms.jl`)"""
 function _solve_shifted_bls_for_prm(dΠ, r01, ζ, ζ★; bls = MatrixBLS())
     𝒯 = VI.scalartype(ζ)

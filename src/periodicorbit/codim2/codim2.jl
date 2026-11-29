@@ -163,7 +163,7 @@ function _correct_event_labels(contres::ContResult{<: Union{FoldPeriodicOrbitCon
     conversion = if get_formulation(getprob(contres)) isa FoldMinimallyAugmentedFormulation
         Dict(:bp => :R1, :hopf => :foldNS, :fold => :cusp, :nd => :foldns, :pd => :foldpd, :bt => :R1, :zh => :foldNS, :btcusp => :R1, :ns => :foldNS)
     elseif get_formulation(getprob(contres)) isa PeriodDoublingMinimallyAugmentedFormulation
-        Dict(:bp => :foldpd, :ns => :pdNS, :pd => :R2,)
+        Dict(:bp => :foldpd, :ns => :pdNS, :pd => :R2)
     elseif get_formulation(getprob(contres)) isa NeimarkSackerMinimallyAugmentedFormulation
         Dict(:bp => :foldNS, :ns => :nsns, :pd => :pdNS, :R1ch => :R1, :fold => :R1)
     end

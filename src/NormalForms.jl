@@ -35,7 +35,7 @@ function _get_target_eigenvector_from_eigensolver(L, λtarget::Number, eigsolver
     verbose && (println("┌──  right eigenvalues = "); display(λ))
     verbose && println( "├──  target eigenvalue = ", λtarget, 
                       "\n└── closest eigenvalue = ", λ[I])
-    abs(real(λ[I])) > 1e-2 && @warn "The bifurcating eigenvalue is not that close to Re = 0. We found $(real(λ[I])) !≈ 0.  You can perhaps increase the argument `nev`.\nλtarget = $λtarget was passed."
+    abs(real(λ[I])) > 1e-2 && @warn "The bifurcating eigenvalue is not that close to Re = 0. We found $(real(λ[I])) !≈ 0.  You can perhaps increase the argument `nev`.\nλtarget = $λtarget was passed.\n The eigenvalues are $λ"
     ζ = geteigenvector(eigsolver, ev, I)
     return copy(ζ), λ[I]
 end
@@ -1755,9 +1755,9 @@ end
 $(TYPEDSIGNATURES)
 
 [Internal] Compute a complex pair of (right/left) eigenvectors of the jacobian
-`J` for the eigenvalue closest to the (complex) target `λtarget`.
+`J` for the eigenvalue closest to the (complex) target `λtarget` based on an eigensolver.
 """
-function _get_target_eigenvectors_map(J, λtarget::Number;
+function _get_target_eigenvectors_from_eigensolver_maps(J, λtarget::Number;
                                       eigsolver = DefaultEig(),
                                       nev = 3,
                                       Jᵗ = nothing,
@@ -1903,7 +1903,7 @@ The normal form reads
 """
 function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ, ζ★ = _get_target_eigenvectors_map(J, exp(im * convert(VI.scalartype(x0), 2π / 3)); eigsolver, nev, Jᵗ)
+    ζ, ζ★ = _get_target_eigenvectors_from_eigensolver_maps(J, exp(im * convert(VI.scalartype(x0), 2π / 3)); eigsolver, nev, Jᵗ)
     return R3_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
 end
 
@@ -1958,7 +1958,7 @@ The normal form reads
 """
 function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, eigsolver = DefaultEig(), nev = 3)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ, ζ★ = _get_target_eigenvectors_map(J, im * one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ, ζ★ = _get_target_eigenvectors_from_eigensolver_maps(J, im * one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     return R4_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose)
 end
 
@@ -2017,7 +2017,7 @@ of the degenerate (generalized) period doubling normal form. At a GPD point, one
 """
 function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ, ζ★ = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ, ζ★ = _get_target_eigenvectors_from_eigensolver_maps(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ = real(ζ); ζ★ = real(ζ★)
     return GPD_normal_form(prob, x0, parbif, J, ζ, ζ★, ls; verbose, bls)
 end
@@ -2082,9 +2082,9 @@ function _get_ns_eigenvectors_map(J;
             λtarget = conj(λtarget)
             ζ = conj.(ζ)
         end
-        return _get_target_eigenvectors_map(J, λtarget; eigsolver, nev, Jᵗ, ζ)
+        return _get_target_eigenvectors_from_eigensolver_maps(J, λtarget; eigsolver, nev, Jᵗ, ζ)
     end
-    return _get_target_eigenvectors_map(J, λtarget; eigsolver, nev, Jᵗ)
+    return _get_target_eigenvectors_from_eigensolver_maps(J, λtarget; eigsolver, nev, Jᵗ)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -2142,9 +2142,9 @@ y → -y + x⋅y.
 """
 function FoldPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ0, ζ★0 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ0, ζ★0 = _get_target_eigenvectors_from_eigensolver_maps(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ0 = real.(ζ0); ζ★0 = real.(ζ★0)
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ1, ζ★1 = _get_target_eigenvectors_from_eigensolver_maps(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real.(ζ1); ζ★1 = real.(ζ★1)
     return FoldPD_normal_form(prob, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose, bls)
 end
@@ -2214,7 +2214,7 @@ complex conjugate eigenvalues `exp(±iθ)` on the unit circle.
 """
 function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 6, λtarget = nothing)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ1, ζ★1 = _get_target_eigenvectors_from_eigensolver_maps(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real(ζ1); ζ★1 = real(ζ★1)
     ζ, ζ★ = _get_ns_eigenvectors_map(J; eigsolver, nev, Jᵗ, λtarget)
     return FoldNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose, bls)
@@ -2307,7 +2307,7 @@ z → eⁱᶿ⋅z + c⋅x²⋅z + d⋅z⋅|z|²,
 """
 function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ls::AbstractLinearSolver; verbose = false, eigsolver = DefaultEig(), nev = 6, λtarget = nothing)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
-    ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
+    ζ1, ζ★1 = _get_target_eigenvectors_from_eigensolver_maps(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real(ζ1); ζ★1 = real(ζ★1)
     ζ, ζ★ = _get_ns_eigenvectors_map(J; eigsolver, nev, Jᵗ, λtarget)
     return PDNS_normal_form(prob, x0, parbif, J, ζ1, ζ★1, ζ, ζ★, ls; verbose)

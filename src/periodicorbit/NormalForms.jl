@@ -145,7 +145,7 @@ end
 function _get_spectral_basis_prm_bp(dΠ::AbstractMatrix, verbose)
     # the spectrum of  M is {1,1,...} (M is the Monodromy matrix)
     # the spectrum of dΠ is {1,0,...}
-    ev, ev★ = _get_target_eigenvectors_map(dΠ, one(real(eltype(dΠ))))
+    ev, ev★ = _get_target_eigenvectors_from_eigensolver_maps(dΠ, one(real(eltype(dΠ))))
     verbose && println("├─── [PRM] eigenvalue closest to 1 is ", LA.dot(ev★, dΠ * ev))
     return (; ev, ev★)
 end

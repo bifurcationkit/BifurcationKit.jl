@@ -47,7 +47,7 @@ This event implements the detection of Fold points based on the p-component of t
 """
 FoldDetectEvent = ContinuousEvent(1, __fold_event, ("fold",))
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# detection of codim 1 bifurcation
+# detection of bifurcations
 struct BifEvent{Tcb} <: AbstractDiscreteEvent
     nb::Int
     condition::Tcb
@@ -59,8 +59,8 @@ compute_eigenelements(::BifEvent) = true
 
 function detect_bifurcation_event(iter, state)
     # note that the computation of eigen-elements should have occurred before events are called
-    # state should be thus up to date at this stage
-    ~(state.n_unstable[1] >=0) && error("Issue with `detect_bifurcation_event`. Please open an issue on https://github.com/rveltz/BifurcationKit.jl/issues.")
+    # state should thus be up to date at this stage
+    ~(state.n_unstable[1] >= 0) && error("Issue with `detect_bifurcation_event`. Please open an issue on https://github.com/rveltz/BifurcationKit.jl/issues.")
     # put the max because n_unstable is initialized at -1 at the beginning of the continuation
     return convert_to_tuple_eve(max(0, state.n_unstable[1]))
 end
