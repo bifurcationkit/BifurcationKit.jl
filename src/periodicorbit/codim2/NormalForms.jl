@@ -10,6 +10,7 @@ function get_normal_form(prob::AbstractBifurcationProblem,
                         δ = getdelta(prob),
                         bls = MatrixBLS(),
                         bls_adjoint = bls,
+                        ls = DefaultLS(),
                         prm = Val(false),
                         k...
                     )
@@ -22,19 +23,27 @@ function get_normal_form(prob::AbstractBifurcationProblem,
     kwargs_nf = (;nev, verbose, lens, Teigvec, scaleζ)
 
     if bifpt.type == :R1
-        return R1_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+        return R1_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, prm)
     elseif bifpt.type == :R2
-        return R2_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+        return R2_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, bls, bls_adjoint, ls)
     elseif bifpt.type == :R3
-        return R3_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+        return R3_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
     elseif bifpt.type == :R4
-        return R4_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+        return R4_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
     elseif bifpt.type == :gpd
-        return GPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+        return GPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
     elseif bifpt.type == :cusp
         return CuspPO_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
     elseif bifpt.type == :ch
         return ChencinerPO_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+    elseif bifpt.type == :foldNS
+        return FoldNS_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+    elseif bifpt.type in (:foldpd, :foldFlip)
+        return FoldPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
+    elseif bifpt.type == :pdNS
+        return PDNS_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
+    elseif bifpt.type == :nsns
+        return NSNS_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
     end
     error("Normal form for $(bifpt.type) not yet implemented.")
 end
@@ -53,4 +62,644 @@ for (op, nfop) in ((:CuspPO, :CuspPO), (:R1PO, :R1), (:R2PO, :R2), (:R3PO, :R3),
         end
     end
 end
+function _R1_normal_form_prm_coll(powrap, br, ind_bif;
+                                  nev = 1,
+                                  verbose = false,
+                                  lens = getlens(br),
+                                  Teigvec = _getvectortype(br),
+                                  δ = nothing,
+                                  kwargs_nf...)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    coll = get_discretization(powrap)
+    N, m, Ntst = size(coll)
+    𝒯 = eltype(coll)
+    period = getperiod(coll, x0, parbif)
+    optn = get_newton_options(br)
+    optn = @set optn.linsolver = DefaultLS()
+
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = x0[1:N]
+
+    δ1 = δ === nothing ? getdelta(powrap) : convert(𝒯, δ)
+    δ2 = sqrt(δ1)
+    δ3 = δ1^(1/3)
+
+    d1Π(x, p, dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
+    d2Π(x, p, dx1, dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
+    d3Π(x, p, dx1, dx2, dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
+    JΠ(x, p) = finite_differences(z -> Π(z, p).u, x)
+
+    dΠ = JΠ(xₛ, parbif)
+
+    _nrm = norm(Π(xₛ, parbif).u - xₛ, Inf)
+    _nrm > 1e-12 && @warn "[R1 normal form PRM collocation], residual = $_nrm"
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J = JΠ,
+        d2F = d2Π,
+        d3F = d3Π,
+        R01 = FiniteDifferences(),
+    )
+
+    r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+
+    ζ0, ζ1 = r1.ζ
+    ζ★0, ζ★1 = r1.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
+    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
+    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
+    α1 = LA.dot(ζ★0, r01₁)
+    α2 = LA.dot(ζ★0, r01₂)
+    β1 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
+    β2 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+
+    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★,
+                (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+Unfolding of the codim 2 normal forms computed with the Poincaré return map: the
+linear terms of the unfolded normal form as functions of the two parameters (p1, p2).
+The parameter derivatives of the return map and of its jacobian are computed with
+finite differences, in the same way as in the Neimark-Sacker normal form for shooting.
+
+Parameter derivatives of the Poincaré return map at the fixed point xₛ:
+r01ⱼ = dΠ/dpⱼ and R11ⱼ(v) = d²Π/(dx dpⱼ)[v]
+"""
+function _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ;
+                             JΠ = (x, p) -> jacobian(Π, x, p))
+    pars1p = set(parbif, lens1, _get(parbif, lens1) + δ)
+    pars1m = set(parbif, lens1, _get(parbif, lens1) - δ)
+    pars2p = set(parbif, lens2, _get(parbif, lens2) + δ)
+    pars2m = set(parbif, lens2, _get(parbif, lens2) - δ)
+    r01₁ = (Π(xₛ, pars1p).u .- Π(xₛ, pars1m).u) ./ (2δ)
+    r01₂ = (Π(xₛ, pars2p).u .- Π(xₛ, pars2m).u) ./ (2δ)
+    J1p = JΠ(xₛ, pars1p)
+    J1m = JΠ(xₛ, pars1m)
+    J2p = JΠ(xₛ, pars2p)
+    J2m = JΠ(xₛ, pars2m)
+    R11₁(dx) = (apply(J1p, dx) .- apply(J1m, dx)) ./ (2δ)
+    R11₂(dx) = (apply(J2p, dx) .- apply(J2m, dx)) ./ (2δ)
+    return (; r01₁, r01₂, R11₁, R11₂)
+end
+
+"""
+Solves (I - dΠ)⋅Ψ = -r01
+"""
+@inline _solve_shifted_ls_for_prm(dΠ, r01, ls) = ls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), -r01)[1]
+
+"""Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [-r01; 0]
+which sets the critical component of Ψ to zero (as in the fold normal form of `src/NormalForms.jl`)"""
+function _solve_shifted_bls_for_prm(dΠ, r01, ζ, ζ★; bls = MatrixBLS())
+    𝒯 = VI.scalartype(ζ)
+    Ψ, _, cv, it = bls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), ζ, ζ★, zero(𝒯), -r01, zero(𝒯))
+    ~cv && @debug "[unfolding Ψ] Bordered linear solver did not converge. it = $it"
+    return Ψ
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[R1 normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the R1 bifurcation of the Poincaré return map
+    r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+
+    # unfolding:
+    #   x ─▶ x + y
+    #   y ─▶ y + μ₁ + μ₂⋅x + a⋅x² + b⋅x⋅y
+    # with μ₁ = α₁⋅δp₁ + α₂⋅δp₂ and μ₂ = β₁⋅δp₁ + β₂⋅δp₂
+    ζ0, ζ1 = r1.ζ; ζ★0, ζ★1 = r1.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
+    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
+    α1 = LA.dot(ζ★0, r01₁)
+    α2 = LA.dot(ζ★0, r01₂)
+    β1 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
+    β2 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+
+    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Predict a point on the Neimark-Sacker curve emanating from the strong resonance
+1:1 (R1) bifurcation point `r1`.
+
+# Arguments
+- `r1::R1PO`: R1 bifurcation point together with its normal form.
+- `s`: signed normal-form coordinate of the NS fixed point.
+
+# Returned values
+A `NamedTuple` with fields
+- `p1`, `p2`: predicted parameters,
+- `params = (p1, p2)`,
+- `ω`: angle of the critical multiplier `e^{iω}`,
+- `EigenVec`: right eigenvector in the original space.
+"""
+function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
+                   verbose = false, ampfactor = one(s))
+    r1.prm || error("The Neimark-Sacker predictor from R1 is only implemented for the Poincaré return map (shooting).")
+
+    (; a, b, β, α) = r1.nf
+    s = float(s)
+    abs(b) < 100 * eps(s) && error("b ≈ 0: degenerate R1 bifurcation, cannot predict the NS curve.")
+
+    μ1 = (a - b) * s^2 # Numerical Bifurcation Analysis of Maps, page 62
+    μ2 = (b - 2a) * s
+    c  = 1 + b * s / 2
+    abs(c) <= 1 || error("s = $s is not on the NS curve: |1 + b*s/2| > 1.")
+    ω  = acos(c)
+
+    M = [α[1] α[2];
+         β[1] β[2]]
+    abs(LA.det(M)) < 100 * eps(float(one(eltype(M)))) &&
+        error("Singular R1 unfolding matrix: cannot solve for (p₁, p₂).")
+    δp = M \ [μ1, μ2]
+
+    p10 = _get(r1.params, r1.lens[1])
+    p20 = _get(r1.params, r1.lens[2])
+    p1  = p10 + δp[1]
+    p2  = p20 + δp[2]
+
+    # right eigenvector of the normal form linearisation at the NS fixed point
+    λ = cis(ω)
+    ζ0, ζ1 = r1.ζ
+    ζ = ζ0 .+ (λ - one(λ)) .* ζ1
+    ζ ./= norm(ζ)
+
+    verbose && println("──▶ R1 → NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
+    return (; p1, p2, params = (p1, p2), ω, EigenVec = ζ, s)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        bls = MatrixBLS(),
+                        bls_adjoint = bls,
+                        ls = DefaultLS(),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[R2 normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the R2 bifurcation of the Poincaré return map
+    r2 = R2_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, bls, bls_adjoint)
+
+    # unfolding: ξ ─▶ -ξ + η, η ─▶ μ₁⋅ξ + (-1+μ₂)⋅η + C₁⋅ξ³ + D₁⋅ξ²⋅η
+    # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
+    ζ0, ζ1 = r2.ζ; ζ★0, ζ★1 = r2.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    μ11 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
+    μ12 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+    μ21 = LA.dot(ζ★0, R11₁(ζ1) .+ R2(ζ1, Ψ₁))
+    μ22 = LA.dot(ζ★0, R11₂(ζ1) .+ R2(ζ1, Ψ₂))
+
+    return R2PO(x0, period, parbif, get_lenses(br), r2.ζ, r2.ζ★, (; r2.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Predict a point on the Neimark-Sacker curve emanating from the strong resonance 1:2 (R2) bifurcation point `r2`.
+
+# Arguments
+- `r2::R2PO`: R2 bifurcation point together with its normal form.
+- `whichNS` which of the 2 NS curves to compute.
+- `s`: nonnegative normal-form unfolding coordinate, `0 <= s < 4`.
+
+# Returned values
+A `NamedTuple` with fields
+- `p1`, `p2`: predicted parameters,
+- `params = (p1, p2)`,
+- `ω`: angle of the critical multiplier `e^{iω}`,
+- `EigenVec`: right eigenvector in the original space.
+"""
+function predictor(r2::R2PO, ::Val{:NeimarkSacker}, s::Real;
+                   verbose = false,
+                   whichNS = 1,
+                   ampfactor = one(s))
+    r2.prm || error("The Neimark-Sacker predictor from R2 is only implemented for the Poincaré return map (shooting).")
+    (; μ1, μ2, d, c) = r2.nf
+    (0 <= s < 4) || error("s = $s is not on the NS curve: need 0 <= s < 4.")
+
+    # the first curve is μ₂ = -μ₁ > 0
+    if whichNS == 1
+        μ1s = -s
+        μ2s = -μ1s
+        ω = acos(-1 - μ1s/2) # Numerical Bifurcation Analysis of Maps, page 146
+    else
+        μ1s = s
+        μ2s = (2 + real(d)/real(c)) * μ1s
+        abs(2 * μ1s^2 - 4 * μ1s + 1) < 1 || error("Choose δp or ds smaller.")
+        ω = acos(2 * μ1s^2 - 4 * μ1s + 1) # Numerical Bifurcation Analysis of Maps, page 147
+    end
+
+    M = [μ1[1] μ1[2];
+         μ2[1] μ2[2]]
+    δp = M \ [μ1s, μ2s]
+
+    p10 = _get(r2.params, r2.lens[1])
+    p20 = _get(r2.params, r2.lens[2])
+    p1  = p10 + δp[1]
+    p2  = p20 + δp[2]
+
+    # right eigenvector of the normal form linearisation at the NS fixed point
+    λ = cis(ω)
+    ζ0, ζ1 = r2.ζ
+    ζ = ζ0 .+ (one(λ) + λ) .* ζ1
+    ζ ./= norm(ζ)
+
+    verbose && println("──▶ R2 → NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
+    return (; p1, p2, params = (p1, p2), ω, EigenVec = ζ, s, δp)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        ls = DefaultLS(),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[R3 normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the R3 bifurcation of the Poincaré return map
+    r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+
+    # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    ev = LA.dot(r3.ζ★, apply(dΠ, r3.ζ))
+    dλ₁ = LA.dot(r3.ζ★, R11₁(r3.ζ) .+ R2(r3.ζ, Ψ₁))
+    dλ₂ = LA.dot(r3.ζ★, R11₂(r3.ζ) .+ R2(r3.ζ, Ψ₂))
+
+    return R3PO(x0, period, parbif, get_lenses(br), r3.ζ, r3.ζ★,
+                (; r3.nf...,
+                 θ = (imag(conj(ev) * dλ₁), imag(conj(ev) * dλ₂)),
+                 r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        ls = DefaultLS(),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[R4 normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the R4 bifurcation of the Poincaré return map
+    r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+
+    # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    ev = LA.dot(r4.ζ★, apply(dΠ, r4.ζ))
+    dλ₁ = LA.dot(r4.ζ★, R11₁(r4.ζ) .+ R2(r4.ζ, Ψ₁))
+    dλ₂ = LA.dot(r4.ζ★, R11₂(r4.ζ) .+ R2(r4.ζ, Ψ₂))
+
+    return R4PO(x0, period, parbif, get_lenses(br), r4.ζ, r4.ζ★,
+                (; r4.nf...,
+                 θ = (imag(conj(ev) * dλ₁), imag(conj(ev) * dλ₂)),
+                 r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        ls = DefaultLS(),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[GPD normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the GPD bifurcation of the Poincaré return map
+    gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+
+    # unfolding: x ─▶ -x + β⋅x + b3⋅x³ + b5⋅x⁵ with β = β₁⋅δp₁ + β₂⋅δp₂
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    β1 = LA.dot(gpd.ζ★, R11₁(gpd.ζ) .+ R2(gpd.ζ, Ψ₁))
+    β2 = LA.dot(gpd.ζ★, R11₂(gpd.ζ) .+ R2(gpd.ζ, Ψ₂))
+
+    return GPDPO(x0, period, parbif, get_lenses(br), gpd.ζ, gpd.ζ★, (; gpd.nf..., β = (β1, β2)), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[FoldPD normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the fold-flip bifurcation of the Poincaré return map
+    ff = FoldFlip_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+
+    # unfolding: x ─▶ μ₁ + (1+μ₂)⋅x + ..., y ─▶ -y + x⋅y
+    # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
+    ζ0, ζ1 = ff.ζ; ζ★0, ζ★1 = ff.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ0, ζ★0)
+    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ0, ζ★0)
+    μ11 = LA.dot(ζ★0, r01₁)
+    μ12 = LA.dot(ζ★0, r01₂)
+    μ21 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
+    μ22 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+
+    return FoldPDPO(x0, period, parbif, get_lenses(br), ff.ζ, ff.ζ★, (; ff.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[FoldNS normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the fold-NS bifurcation of the Poincaré return map
+    fn = FoldNS_normal_form(probΠ, xₛ, parbif, dΠ, DefaultLS(); verbose)
+
+    # unfolding: x ─▶ x + β₁ + a⋅x² + ..., z ─▶ e^{iθ}⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)
+    # with βᵢ = βᵢ₁⋅δp₁ + βᵢ₂⋅δp₂
+    ζ1, ζ = fn.ζ; ζ★1, ζ★ = fn.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
+    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
+    β11 = LA.dot(ζ★1, r01₁)
+    β12 = LA.dot(ζ★1, r01₂)
+    ev = LA.dot(ζ★, apply(dΠ, ζ))
+    dλ₁ = LA.dot(ζ★, R11₁(ζ) .+ R2(ζ, Ψ₁))
+    dλ₂ = LA.dot(ζ★, R11₂(ζ) .+ R2(ζ, Ψ₂))
+    β2 = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))
+
+    return FoldNSPO(x0, period, parbif, get_lenses(br), fn.ζ, fn.ζ★, (; fn.nf..., β1 = (β11, β12), β2), powrap, true)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        ls = DefaultLS(),
+                        kwargs_nf...)
+    𝐌𝐚 = get_discretization(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    sh = get_discretization(powrap)
+    period = getperiod(sh, x0, parbif)
+
+    # Poincaré return map, the section is on the first time slice
+    optn = get_newton_options(br)
+    Π = PoincareMap(powrap, x0, parbif, optn)
+    xₛ = get_time_slices(sh, Π.po)[:, 1]
+
+    _nrm = norminf(Π(xₛ, parbif).u - xₛ)
+    _nrm > optn.tol && @warn "[PDNS normal form PRM], residual = $_nrm"
+
+    dΠ = jacobian(Π, xₛ, parbif)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, parbif, lens;
+        J   = (x, p) -> jacobian(Π, x, p),
+        d2F = (x, p, h1, h2) -> d2F(Π, x, p, h1, h2).u,
+        d3F = (x, p, h1, h2, h3) -> d3F(Π, x, p, h1, h2, h3).u,
+        R01 = FiniteDifferences(),
+    )
+
+    # normal form of the PD-NS bifurcation of the Poincaré return map
+    pdn = PDNS_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+
+    # unfolding: x ─▶ (-1+μ₁)⋅x + ..., z ─▶ e^{iθ}⋅(1+μ₂)⋅z + ...
+    # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
+    ζ1, ζ = pdn.ζ; ζ★1, ζ★ = pdn.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    μ11 = LA.dot(ζ★1, R11₁(ζ1) .+ R2(ζ1, Ψ₁))
+    μ12 = LA.dot(ζ★1, R11₂(ζ1) .+ R2(ζ1, Ψ₂))
+    ev = LA.dot(ζ★, apply(dΠ, ζ))
+    dλ₁ = LA.dot(ζ★, R11₁(ζ) .+ R2(ζ, Ψ₁))
+    dλ₂ = LA.dot(ζ★, R11₂(ζ) .+ R2(ζ, Ψ₂))
+    μ2 = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))
+
+    return PDNSPO(x0, period, parbif, get_lenses(br), pdn.ζ, pdn.ζ★, (; pdn.nf..., μ1 = (μ11, μ12), μ2), powrap, true)
 end
