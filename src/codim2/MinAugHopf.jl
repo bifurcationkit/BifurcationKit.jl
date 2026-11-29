@@ -280,7 +280,7 @@ function _hopf_MA_linear_solver(x, p::𝒯, ω::𝒯, 𝐇::HopfMinimallyAugment
     return x1 .- dp .* x2, dp, dω, true, it1 + it2 + sum(itv) + sum(itw)
 end
 
-function (::HopfLinearSolverMinAug)(Jhopf, du::BorderedArray{vectype, 𝒯}; kwargs...)  where {vectype, 𝒯}
+function (::HopfLinearSolverMinAug)(Jhopf::MAJacobian, du::BorderedArray{vectype, 𝒯}; kwargs...)  where {vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = _hopf_MA_linear_solver((Jhopf.x).u, #!! TODO !! This seems TU
                 (Jhopf.x).p[1],

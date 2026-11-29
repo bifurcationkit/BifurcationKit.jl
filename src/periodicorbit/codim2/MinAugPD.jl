@@ -187,7 +187,7 @@ function PDMALinearSolver(x, p::𝒯, 𝐏𝐝::PeriodDoublingMinimallyAugmented
     return dX, dsig, true, sum(it) + sum(itv) + sum(itw)
 end
 
-function (::PDLinearSolverMinAug)(Jpd, rhs::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
+function (::PDLinearSolverMinAug)(Jpd::MAJacobian, rhs::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = PDMALinearSolver((Jpd.x).u,
                  (Jpd.x).p,

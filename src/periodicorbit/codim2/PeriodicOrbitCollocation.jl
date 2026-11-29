@@ -213,22 +213,3 @@ function continuation_coll_ns(br::AbstractResult{Tkind, Tprob},
     return _continuation_ns_po(br, ind_bif, lens2, options_cont;
         alg, start_with_eigen, bdlinsolver, prm, kwargs...)
 end
-
-# dispatch to compute Floquet exponent when the jacobian is a Matrix
-@views function (eig::FoldEig{ <: FoldMAProblem{ <: FoldMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
-    coll = eig.prob.prob.prob_vf.prob
-    n, m, Ntst = size(coll)
-    return _eig_floquet_col(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
-end
-
-@views function (eig::FoldEig{ <: PDMAProblem{ <: PeriodDoublingMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
-    coll = eig.prob.prob.prob_vf.prob
-    n, m, Ntst = size(coll)
-    return _eig_floquet_coll(Jma[begin:end-1, begin:end-1], n, m, Ntst, nev)
-end
-
-@views function (eig::HopfEig{ <: NSMAProblem{ <: NeimarkSackerMinimallyAugmentedFormulation{Tprob}, MinAugMatrixBased}})(Jma::AbstractMatrix, nev; k...) where {Tprob <: PeriodicOrbitFunctionalColl}
-    coll = eig.prob.prob.prob_vf.prob
-    n, m, Ntst = size(coll)
-    return _eig_floquet_coll(Jma[begin:end-2, begin:end-2], n, m, Ntst, nev)
-end

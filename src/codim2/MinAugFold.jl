@@ -164,7 +164,7 @@ function foldMALinearSolver(x, p::𝒯, 𝐅::FoldMinimallyAugmentedFormulation,
     return dX, dσ, true, sum(it) + sum(itv) + sum(itw)
 end
 
-function (foldl::FoldLinearSolverMinAug)(Jfold, du::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
+function (foldl::FoldLinearSolverMinAug)(Jfold::MAJacobian, du::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = foldMALinearSolver((Jfold.x).u,
                  (Jfold.x).p,
