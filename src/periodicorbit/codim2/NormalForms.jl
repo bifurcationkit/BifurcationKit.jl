@@ -1247,7 +1247,7 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
         θ1, θ2 = sort((ω0, ω1))
         (; θ1, θ2, λ1 = cis(θ1), λ2 = cis(θ2))
     else
-        _nsns_spectral_data(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
+        _nsns_spectrum_from_eigen(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
     end
     return NSNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, nf, powrap, true)
 end
@@ -1275,7 +1275,7 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
         θ1, θ2 = sort((ω0, ω1))
         (; θ1, θ2, λ1 = cis(θ1), λ2 = cis(θ2))
     else
-        _nsns_spectral_data(_codim2_po_jacobian_prm(powrap, br, x0, parbif).dΠ)
+        _nsns_spectrum_from_eigen(_codim2_po_jacobian_prm(powrap, br, x0, parbif).dΠ)
     end
     return NSNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, nf, powrap, true)
 end

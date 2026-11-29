@@ -37,7 +37,7 @@ $(TYPEDFIELDS)
     - :R2 Strong resonance 1:2 of periodic orbits
     - :R3 Strong resonance 1:3 of periodic orbits
     - :R4 Strong resonance 1:4 of periodic orbits
-    - :foldFlip Fold / Flip of periodic orbits
+    - :foldpd Fold / period-doubling of periodic orbits
     - :foldNS Fold / Neimark-Sacker of periodic orbits
     - :pdNS  Period-Doubling / Neimark-Sacker of periodic orbits
     - :gpd Generalized Period-Doubling of periodic orbits

@@ -35,7 +35,7 @@ function _get_target_eigenvector_from_eigensolver(L, λtarget::Number, eigsolver
     verbose && (println("┌──  right eigenvalues = "); display(λ))
     verbose && println( "├──  target eigenvalue = ", λtarget, 
                       "\n└── closest eigenvalue = ", λ[I])
-    abs(real(λ[I])) > 1e-2 && @warn "The bifurcating eigenvalue is not that close to Re = 0. We found $(real(λ[I])) !≈ 0.  You can perhaps increase the argument `nev`."
+    abs(real(λ[I])) > 1e-2 && @warn "The bifurcating eigenvalue is not that close to Re = 0. We found $(real(λ[I])) !≈ 0.  You can perhaps increase the argument `nev`.\nλtarget = $λtarget was passed."
     ζ = geteigenvector(eigsolver, ev, I)
     return copy(ζ), λ[I]
 end
@@ -2090,8 +2090,36 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Compute the normal form coefficients for the fold-flip (FoldFlip, also called
-fold-period-doubling, LPPD) bifurcation of a map.
+[Internal] Frequencies `θ1 < θ2` and multipliers `λ1, λ2` (with positive imaginary part)
+of the two complex conjugate pairs of `J` closest to the unit circle. Used by the double
+Neimark-Sacker normal form.
+"""
+function _nsns_spectrum_from_eigen(J)
+    λs = Complex.(LA.eigvals(J))
+    inds = findall(λ -> imag(λ) > 1e-6, λs)
+    length(inds) >= 2 || error("Could not find two complex eigenpairs for the NS-NS normal form.")
+    inds = inds[sortperm(abs.(abs.(λs[inds]) .- 1))]
+    λ1 = λs[inds[1]]
+    λ2 = nothing
+    for ii in @view inds[2:end]
+        if abs(λs[ii] - conj(λ1)) > 1e-6
+            λ2 = λs[ii]
+            break
+        end
+    end
+    isnothing(λ2) && error("Could not find two distinct complex conjugate pairs for the NS-NS normal form.")
+    if abs(angle(λ1)) > abs(angle(λ2))
+        λ1, λ2 = λ2, λ1
+    end
+    θ1, θ2 = abs(angle(λ1)), abs(angle(λ2))
+    return (; λ1, λ2, θ1, θ2)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Compute the normal form coefficients for the fold-period-doubling (FoldPD, LPPD)
+bifurcation of a map.
 The `AbstractBifurcationProblem` must represent xₙ₊₁ = F(xₙ, pars). `J` is the jacobian at
 the bifurcation point `(x0, parbif)` and has the simple eigenvalues `1` and `-1`.
 
@@ -2112,16 +2140,16 @@ y → -y + x⋅y.
 - `eigsolver = DefaultEig()` eigensolver used to compute the critical eigenpairs
 - `nev = 3` number of eigenvalues requested from `eigsolver`
 """
-function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
+function FoldPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J; verbose = false, bls = MatrixBLS(), eigsolver = DefaultEig(), nev = 3)
     Jᵗ = has_adjoint(prob) ? jacobian_adjoint(prob, x0, parbif) : adjoint(J)
     ζ0, ζ★0 = _get_target_eigenvectors_map(J, one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ0 = real.(ζ0); ζ★0 = real.(ζ★0)
     ζ1, ζ★1 = _get_target_eigenvectors_map(J, -one(VI.scalartype(x0)); eigsolver, nev, Jᵗ)
     ζ1 = real.(ζ1); ζ★1 = real.(ζ★1)
-    return FoldFlip_normal_form(prob, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose, bls)
+    return FoldPD_normal_form(prob, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose, bls)
 end
 
-function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose = false, bls = MatrixBLS())
+function FoldPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ0, ζ★0, ζ1, ζ★1; verbose = false, bls = MatrixBLS())
     𝒯 = VI.scalartype(ζ0)
     R2(dx1, dx2) = d2F(prob, x0, parbif, dx1, dx2)
     R3(dx1, dx2, dx3) = d3F(prob, x0, parbif, dx1, dx2, dx3)
@@ -2137,13 +2165,13 @@ function FoldFlip_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, �
 
     # h20 = [I-A q0; p0ᵀ 0]⁻¹[a1⋅q0 - r20; 0]
     h20, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = -one(𝒯)), ζ0, ζ★0, zero(𝒯), a1 .* ζ0 .- r20, zero(𝒯))
-    ~cv && @debug "[FoldFlip h20] Bordered linear solver did not converge. it = $it"
+    ~cv && @debug "[FoldPD h20] Bordered linear solver did not converge. it = $it"
     # h11 = [I+A q1; p1ᵀ 0]⁻¹[e1⋅q1 - r11; 0]
     h11, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = one(𝒯)), ζ1, ζ★1, zero(𝒯), e1 .* ζ1 .- r11, zero(𝒯))
-    ~cv && @debug "[FoldFlip h11] Bordered linear solver did not converge. it = $it"
+    ~cv && @debug "[FoldPD h11] Bordered linear solver did not converge. it = $it"
     # h02 = [I-A q0; p0ᵀ 0]⁻¹[b1⋅q0 - r02; 0]
     h02, _, cv, it = bls(ShiftedOperator(;J, a₀ = one(𝒯), a₁ = -one(𝒯)), ζ0, ζ★0, zero(𝒯), b1 .* ζ0 .- r02, zero(𝒯))
-    ~cv && @debug "[FoldFlip h02] Bordered linear solver did not converge. it = $it"
+    ~cv && @debug "[FoldPD h02] Bordered linear solver did not converge. it = $it"
 
     # third order coefficients
     c1 = VI.inner(ζ★0, R3(ζ0, ζ0, ζ0) .+ 3 .* R2(ζ0, h20))
@@ -2243,9 +2271,11 @@ function FoldNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ1
     b = (f011 * g210 + g110 * (f111 / 2 + real(conj(μ) * g021)) - f200 * g021) / (f011 * f200^2)
     c = f300 / f200^2
 
+    θ = angle(μ)
+
     verbose && println("──▶ Normal form:  x → x + β₁ + a⋅x² + b⋅|z|² + c⋅x³,  z → eⁱᶿ⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)")
-    verbose && println("──▶ (s, a, b, c) = ", (s, a, b, c))
-    return FoldNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; s, a, b, c), type = :FoldNS)
+    verbose && println("──▶ (s, a, b, c, θ) = ", (s, a, b, c, θ))
+    return FoldNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; s, a, b, c, θ), type = :FoldNS)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -2319,7 +2349,9 @@ function PDNS_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ1, 
     c = real(conj(μ) * g210)
     d = real(conj(μ) * g021)
 
+    θ = angle(μ)
+
     verbose && println("──▶ Normal form:  x → -x + a⋅x³ + b⋅x⋅|z|²,  z → eⁱᶿ⋅z + c⋅x²⋅z + d⋅z⋅|z|²")
-    verbose && println("──▶ (a, b, c, d) = ", (a, b, c, d))
-    return PDNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; a, b, c, d), type = :PDNS)
+    verbose && println("──▶ (a, b, c, d, θ) = ", (a, b, c, d, θ))
+    return PDNS(; x0, params = parbif, lens = getlens(prob), ζ = (ζ1, ζ), ζ★ = (ζ★1, ζ★), nf = (; a, b, c, d, θ), type = :PDNS)
 end
