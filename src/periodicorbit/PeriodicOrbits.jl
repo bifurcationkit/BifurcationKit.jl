@@ -704,7 +704,7 @@ function continuation(br::AbstractResult{PeriodicOrbitCont, Tprob},
     branch = continuation( new_disc, orbitguess, alg, _contParams;
         linear_algo = linear_algo,
         kwargs..., # put this first to be overwritten by the following
-        kind = br.kind,
+        kind = getkind(br),
         record_from_solution = record_from_solution(getprob(br)),
     )
 

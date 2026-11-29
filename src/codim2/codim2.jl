@@ -508,8 +508,8 @@ function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
                             nev = options_cont.nev,
                             Teigvec = _getvectortype(br),
                             verbose,
-                            bls = getprob(br).prob.linbdsolver,
-                            bls_adjoint = getprob(br).prob.linbdsolver,
+                            bls = get_formulation(getprob(br)).linbdsolver,
+                            bls_adjoint = get_formulation(getprob(br)).linbdsolver,
                             normal_form_kwargs...,
                             )
 

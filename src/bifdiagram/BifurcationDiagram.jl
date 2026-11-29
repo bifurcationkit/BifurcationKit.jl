@@ -44,7 +44,7 @@ add!(tree::BifDiagNode, γ::Branch{Tk, Tp, <: Vector{ <: ContResult}}, level::In
 add!(::BifDiagNode, ::Nothing, ::Int, ::Int) = nothing
 get_contresult(br::ContResult) = br
 get_contresult(br::Branch) = br.γ
-getalg(tree::BifDiagNode) = tree.γ.alg
+getalg(tree::BifDiagNode) = getalg(tree.γ)
 Base.getindex(tree::BifDiagNode, code...) = get_branch(tree, code)
 get_solution(tree::BifDiagNode, ind) = get_solution(tree.γ, ind)
 get_normal_form(tree::BifDiagNode, args...; kwargs...) = get_normal_form(tree.γ, args...; kwargs...)

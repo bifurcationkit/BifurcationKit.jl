@@ -78,7 +78,7 @@ function gettangent!(state::AbstractContinuationState,
     T = eltype(iter)
 
     # dFdl = (F(z.u, z.p + ϵ) - F(z.u, z.p)) / ϵ
-    dFdl = R01(FiniteDifferences(), iter.prob, state.z.u, setparam(iter, state.z.p))
+    dFdl = R01(FiniteDifferences(), getprob(iter), state.z.u, setparam(iter, state.z.p))
 
     # compute jacobian at the current solution
     J = jacobian(getprob(iter), state.z.u, setparam(iter, state.z.p))

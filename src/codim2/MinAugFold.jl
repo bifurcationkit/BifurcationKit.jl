@@ -547,14 +547,15 @@ end
 
 # Zero-Hopf test function for the Fold functional
 function test_discrete_event_from_fold(iter, state)
+    𝐅 = get_formulation(getprob(iter))
     if isnothing(state.eigvals)
-        iter.prob.prob.ZH = 1
+        𝐅.ZH = 1
     else
         ϵ = getcontparams(iter).tol_stability
         ρ = minimum(abs ∘ real, state.eigvals)
-        iter.prob.prob.ZH = mapreduce(x -> ((real(x) > ρ) & (imag(x) > ϵ)), +, state.eigvals)
+        𝐅.ZH = mapreduce(x -> ((real(x) > ρ) & (imag(x) > ϵ)), +, state.eigvals)
     end
-    return iter.prob.prob.ZH
+    return 𝐅.ZH
 end
 
 # Bogdanov-Takens / Cusp test function for the Fold functional

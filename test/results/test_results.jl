@@ -23,6 +23,13 @@ f(u, p) = @. p.r * u - u^3
     @test BK.get_newton_options(contres) == opt.newton_options
     @test BK.get_newton_options(contres) == BK.get_newton_options(BK.getcontparams(contres))
 
+    @test BK.getprob(contres) === prob
+    @test BK.getkind(contres) isa BK.EquilibriumCont
+    @test BK.getalg(contres) === contres.alg
+    @test BK.get_solution(contres, 1) === contres.sol[1]
+    @test BK.get_solx(contres, 1) == contres.sol[1].x
+    @test BK.get_solp(contres, 1) == contres.sol[1].p
+
     bp = contres.specialpoint[1] # pitchfork bifurcation
 
     # Test slicing of ContResult object
@@ -57,6 +64,13 @@ end
     @test BK.getcontparams(branch) == opt
     @test BK.get_newton_options(branch) == opt.newton_options
     @test BK.get_newton_options(branch) == BK.get_newton_options(BK.getcontparams(branch))
+
+    @test BK.getprob(branch) === BK.getprob(BK.getbranches(branch))
+    @test BK.getkind(branch) isa BK.EquilibriumCont
+    @test BK.getalg(branch) === BK.getalg(BK.getbranches(branch))
+    @test BK.get_solution(branch, 1) === BK.get_solution(BK.getbranches(branch), 1)
+    @test BK.get_solx(branch, 1) == BK.get_solx(BK.getbranches(branch), 1)
+    @test BK.get_solp(branch, 1) == BK.get_solp(BK.getbranches(branch), 1)
     bp = branch.specialpoint[1] # pitchfork bifurcation
 
     # Test slicing of Branch object

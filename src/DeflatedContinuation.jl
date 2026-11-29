@@ -159,7 +159,7 @@ function _get_states_contResults(iter::DefContIterable, roots::Vector{Tvec}) whe
         error("You must provide roots in the deflation operators. These roots are used as initial conditions for the deflated continuation process.")
     end
     contIt = iter.it
-    u0 = getu0(contIt.prob)
+    u0 = getu0(getprob(contIt))
     _copyto!(u0, roots[1])
     states = [DCState(rt, iterate(contIt)[1]) for rt in roots]
     # allocate branches to hold the result
@@ -242,11 +242,11 @@ function _DC_get_new_solution(dc_iter::DefContIterable,
                               contParams::ContinuationPar)
     cont_iter = dc_iter.it
     alg = dc_iter.alg
-    par = getparams(cont_iter.prob)
+    par = getparams(getprob(cont_iter))
     lens = getlens(cont_iter)
     optnewton = get_newton_options(contParams)
     u0 = _copy(getx(_st)) # maybe we can remove this copy?
-    prob_df = re_make(cont_iter.prob;
+    prob_df = re_make(getprob(cont_iter);
                         u0 = alg.perturb_solution(u0, _p, _idb),
                         params = set(par, lens, _p))
     local soln = solve(prob_df, deflationOp,
@@ -256,7 +256,7 @@ function _DC_get_new_solution(dc_iter::DefContIterable,
             fromDeflatedNewton = true)
     # we confirm that the residual for the non deflated problem is small
     # this should be the case unless the user pass "bad" options
-    @reset soln.converged = soln.converged && cont_iter.normC(residual(cont_iter.prob, soln.u, prob_df.params)) < optnewton.tol
+    @reset soln.converged = soln.converged && cont_iter.normC(residual(getprob(cont_iter), soln.u, prob_df.params)) < optnewton.tol
     if minimum(cont_iter.normC(soln.u - rt) for rt in deflationOp.roots) < optnewton.tol
         @reset soln.converged = false
     end
@@ -273,7 +273,7 @@ function deflatedContinuation(dc_iter::DefContIterable,
 
     cont_iter = dc_iter.it
     alg = dc_iter.alg
-    par = getparams(cont_iter.prob)
+    par = getparams(getprob(cont_iter))
     lens = getlens(cont_iter)
     current_param = _get(par, lens)
 
@@ -335,7 +335,7 @@ function deflatedContinuation(dc_iter::DefContIterable,
                             push!(deflationOp.roots, sol1.u)
 
                             # create a new iterator and iterate it once to set up the ContState
-                            contitnew = @set cont_iter.prob = re_make(cont_iter.prob, u0 = sol1.u, params = getparams(sol1.prob.prob))
+                            contitnew = @set cont_iter.prob = re_make(getprob(cont_iter), u0 = sol1.u, params = getparams(sol1.prob.prob))
                             push!(dcstates, DCState(sol1.u, iterate(contitnew)[1], n_active+1<alg.max_branches))
 
                             push!(branches, ContResult(contitnew, dcstates[end].state))
@@ -347,5 +347,5 @@ function deflatedContinuation(dc_iter::DefContIterable,
         nstep += 1
     end
     plot && plotAllDCBranch(get_plot_backend(), branches)
-    return DCResult(cont_iter.prob, branches, cont_iter, [getx(c.state) for c in dcstates if isactive(c)], dc_iter.alg)
+    return DCResult(getprob(cont_iter), branches, cont_iter, [getx(c.state) for c in dcstates if isactive(c)], dc_iter.alg)
 end

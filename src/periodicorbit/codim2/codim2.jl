@@ -244,7 +244,7 @@ function continuation(br::AbstractResult{Tkind, Tprob},
                 nev = options_cont.nev,
                 normal_form_kwargs...)
     _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
-    @reset _contParams.newton_options.eigsolver = getsolver(_contParams.newton_options.eigsolver)
+    @reset _contParams.newton_options.eigsolver = getsolver(get_newton_options(_contParams).eigsolver)
     return _continuation(nf, br, _contParams, disc; kwargs...)
 end
 
@@ -256,7 +256,7 @@ function _continuation(gh::Bautin,
                         δp = nothing, ampfactor::Real = 1,
                         Teigvec = _getvectortype(br),
                         normC = norm,
-                        bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+                        bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...) where {Tkind, Tprob <: HopfMAProblem}
@@ -289,7 +289,7 @@ function _continuation(gh::Bautin,
             "\n├─── period      T = ", 2pi / pred.ω, " (from T = $(2pi / pred0.ω))",
             "\n├─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -338,8 +338,8 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
             alg = getalg(br),
             δp = nothing, ampfactor::Real = 1,
             Teigvec = _getvectortype(br),
-            eigsolver = FloquetQaD(getsolver(_contParams.newton_options.eigsolver)),
-            bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+            eigsolver = FloquetQaD(getsolver(get_newton_options(_contParams).eigsolver)),
+            bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
             record_from_solution = nothing,
             plot_solution = nothing,
             kwargs...) where {Tkind, Tprob <: Union{HopfMAProblem}}
@@ -380,7 +380,7 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
         "\n├─── period         T = ", period, " (from T = $(period0))",
         "\n└─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -394,7 +394,7 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
     jac = _generate_jacobian(discPO, discPO.jacobian, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
     pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, record_po)
 
-    options = _contParams.newton_options
+    options = get_newton_options(_contParams)
 
     # create fold point guess
     ωₙₛ = whichns == 1 ? pred.k1 : pred.k2
@@ -452,8 +452,8 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
                         alg = getalg(br),
                         δp = nothing, ampfactor::Real = 1,
                         Teigvec = _getvectortype(br),
-                        eigsolver = FloquetQaD(getsolver(_contParams.newton_options.eigsolver)),
-                        bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+                        eigsolver = FloquetQaD(getsolver(get_newton_options(_contParams).eigsolver)),
+                        bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...) where {Tkind, Tprob <: Union{HopfMAProblem, FoldMAProblem}}
@@ -479,7 +479,7 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
     lens1, lens2 = zh.lens
     newparams = _set(zh.params, (lens1, lens2), _params)
 
-    prob_ma = getprob(br).prob
+    prob_ma = get_formulation(getprob(br))
     prob_vf = re_make(prob_ma.prob_vf, params = newparams)
 
     ~(lens1 == getlens(prob_vf)) && error("Please open an issue on the website of BifurcationKit")
@@ -495,7 +495,7 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
     "\n├─── period         T = ", period, " (from T = $(period0))",
     "\n└─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
