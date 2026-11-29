@@ -369,7 +369,7 @@ This function turns an initial guess for a Fold / Hopf point into a solution to 
 - `ind_bif` bifurcation index in `br`
 
 # Optional arguments:
-- `options::NewtonPar`, default value `br.contparams.newton_options`
+- `options::NewtonPar`, default value `getcontparams(br).newton_options`
 - `normN = norm`
 - `options` You can pass newton parameters different from the ones stored in `br` by using this argument `options`.
 - `bdlinsolver` bordered linear solver for the constraint equation
@@ -385,7 +385,7 @@ This function turns an initial guess for a Fold / Hopf point into a solution to 
 function newton(br::AbstractBranchResult,
                 ind_bif::Int64; 
                 normN = norm,
-                options = br.contparams.newton_options,
+                options = getcontparams(br).newton_options,
                 start_with_eigen = false,
                 lens2::AllOpticTypes = (@optic _),
                 kwargs...)
@@ -408,7 +408,7 @@ Codimension 2 continuation of Fold / Hopf points. This function turns an initial
 - `br` results returned after a call to [continuation](@ref Library-Continuation)
 - `ind_bif` bifurcation index in `br`
 - `lens2` second parameter used for the continuation, the first one is the one used to compute `br`, e.g. `getlens(br)`
-- `options_cont = br.contparams` arguments to be passed to the regular [continuation](@ref Library-Continuation)
+- `options_cont = getcontparams(br)` arguments to be passed to the regular [continuation](@ref Library-Continuation)
 
 # Optional arguments:
 - `linsolve_adjoint` solver for (J+iω⋅M)˟ ⋅sol = rhs or Jᵗ⋅sol = rhs where J is the jacobian and M the mass matrix.
@@ -434,7 +434,7 @@ where the parameters are as above except that you have to pass the branch `br` f
 function continuation(br::AbstractBranchResult,
                         ind_bif,
                         lens2::AllOpticTypes,
-                        options_cont::ContinuationPar = br.contparams ;
+                        options_cont::ContinuationPar = getcontparams(br) ;
                         prob = getprob(br),
                         start_with_eigen = false,
                         detect_codim2_bifurcation = 2,
@@ -475,7 +475,7 @@ Automatic branch switching at a codim 2 bifurcation point (Bogdanov-Takens `:bt`
 - `kwargs` optional arguments passed to [`continuation`](@ref)
 """
 function continuation(br::AbstractResult{Tkind, Tprob}, ind_bif::Int,
-                        options_cont::ContinuationPar = br.contparams;
+                        options_cont::ContinuationPar = getcontparams(br);
                         alg = getalg(br),
                         δp = nothing,
                         detect_codim2_bifurcation::Int = 0,

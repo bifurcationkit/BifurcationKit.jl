@@ -147,7 +147,7 @@ end
 function continuation(br::AbstractResult{Tkind, Tprob}, #TODO same function in PeriodicOrbitCollocation
                       ind_bif::Int64,
                       lens2::AllOpticTypes,
-                      options_cont::ContinuationPar = br.contparams ;
+                      options_cont::ContinuationPar = getcontparams(br) ;
                       detect_codim2_bifurcation::Int = 0,
                       update_minaug_every_step = 1,
                       kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}

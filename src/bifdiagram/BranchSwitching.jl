@@ -222,7 +222,7 @@ Automatic branch switching at branch points based on a computation of the normal
 """
 function multicontinuation(br::AbstractBranchResult,
                             ind_bif::Int, 
-                            options_cont::ContinuationPar = br.contparams;
+                            options_cont::ContinuationPar = getcontparams(br);
                             normal_form_kwargs = (),
                             deflated_newton_kwargs = (),
                             kwargs...)
@@ -245,7 +245,7 @@ multicontinuation(::AbstractBranchResult, ::AbstractBifurcationPoint, ::Continua
 # general function for branching from Nd bifurcation points
 function multicontinuation(br::AbstractBranchResult,
                            bp::NdBranchPoint,
-                           options_cont::ContinuationPar = br.contparams;
+                           options_cont::ContinuationPar = getcontparams(br);
                            δp = nothing,
                            ampfactor::Real = 1,
                            perturb = identity,
@@ -265,7 +265,7 @@ Function to transform predictors `solfromRE` in the normal form coordinates of `
 """
 function get_first_points_on_branch(br::AbstractBranchResult,
                                     bpnf::NdBranchPoint, solfromRE,
-                                    options_cont::ContinuationPar = br.contparams ;
+                                    options_cont::ContinuationPar = getcontparams(br) ;
                                     δp = nothing,
                                     usedeflation = true,
                                     deflated_newton_kwargs = (;),
@@ -324,7 +324,7 @@ end
 function multicontinuation(br::AbstractBranchResult,
                             bpnf::NdBranchPoint, 
                             solfromRE,
-                            options_cont::ContinuationPar = br.contparams ;
+                            options_cont::ContinuationPar = getcontparams(br) ;
                             δp = nothing,
                             Teigvec = _getvectortype(br),
                             deflated_newton_kwargs = (),
@@ -365,7 +365,7 @@ function multicontinuation(br::Tbr0,
                            bpnf::NdBranchPoint,
                            defOpm::DeflationOperator,
                            defOpp::DeflationOperator,
-                           options_cont::ContinuationPar = br.contparams ;
+                           options_cont::ContinuationPar = getcontparams(br) ;
                            alg = getalg(br),
                            δp = nothing,
                            Teigvec::Type{𝒯eigvec} = _getvectortype(br),

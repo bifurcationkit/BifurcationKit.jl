@@ -107,17 +107,17 @@ setparam(iter::ContIterable, p0) = setparam(getprob(iter), p0)
 # get the linear solver for Continuation
 get_bordered_linsolver(iter::ContIterable) = get_bordered_linsolver(getalg(iter))
 
-@inline is_event_active(it::ContIterable) = !isnothing(it.event) && it.contparams.detect_event > 0
-@inline compute_eigenelements(it::ContIterable) = compute_eigenelements(it.contparams) || (is_event_active(it) && compute_eigenelements(it.event))
-@inline save_eigenvectors(it::ContIterable) = save_eigenvectors(it.contparams)
+@inline is_event_active(it::ContIterable) = !isnothing(it.event) && getcontparams(it).detect_event > 0
+@inline compute_eigenelements(it::ContIterable) = compute_eigenelements(getcontparams(it)) || (is_event_active(it) && compute_eigenelements(it.event))
+@inline save_eigenvectors(it::ContIterable) = save_eigenvectors(getcontparams(it))
 
 @inline getcontparams(it::ContIterable) = it.contparams
 @inline geteigensolver(it::ContIterable) = geteigensolver(getcontparams(it))
-Base.length(it::ContIterable) = it.contparams.max_steps
-@inline isindomain(it::ContIterable, p) = it.contparams.p_min < p < it.contparams.p_max
-@inline is_on_boundary(it::ContIterable, p) = (it.contparams.p_min == p) || (p == it.contparams.p_max)
+Base.length(it::ContIterable) = getcontparams(it).max_steps
+@inline isindomain(it::ContIterable, p) = getcontparams(it).p_min < p < getcontparams(it).p_max
+@inline is_on_boundary(it::ContIterable, p) = (getcontparams(it).p_min == p) || (p == getcontparams(it).p_max)
 # clamp p value
-clamp_predp(p::Number, it::AbstractContinuationIterable) = clamp(p, it.contparams.p_min, it.contparams.p_max)
+clamp_predp(p::Number, it::AbstractContinuationIterable) = clamp(p, getcontparams(it).p_min, getcontparams(it).p_max)
 
 finalise_default(z, tau, step, contResult; k...) = true
 
@@ -292,7 +292,7 @@ getparams(iter::AbstractContinuationIterable, state::AbstractContinuationState) 
 # condition for halting the continuation procedure (i.e. when returning false)
 @inline function not_done(it::ContIterable, state::ContState, update_retcode::Bool = true)
     result = true
-    if ~(state.step <= it.contparams.max_steps)
+    if ~(state.step <= getcontparams(it).max_steps)
         update_retcode && (state.retcode = ReturnCode.MaxSteps)
         result = false
     elseif ~(isindomain(it, getp(state)) || state.step == 0)
@@ -333,19 +333,20 @@ function save!(br::ContResult,
                 it::AbstractContinuationIterable, 
                 state::AbstractContinuationState)
     @debug "Saving data on the branch" state.step
+    contparams = getcontparams(it)
     # update branch field
     push!(br.branch, get_state_summary(it, state))
     # save solution
-    if (it.contparams.save_sol_every_step > 0 && 
-        (mod_counter(state.step, it.contparams.save_sol_every_step)) ||  ~not_done(it, state, false))
+    if (contparams.save_sol_every_step > 0 &&
+        (mod_counter(state.step, contparams.save_sol_every_step)) ||  ~not_done(it, state, false))
         push!(br.sol, (x = save_solution(getprob(it), _copy(getx(state)), getparams(it, state)),
                        p = getp(state),
                        step = state.step))
     end
     # save eigen elements
     if compute_eigenelements(it)
-        if mod(state.step, it.contparams.save_eig_every_step) == 0
-            eigvecs = it.contparams.save_eigenvectors ? _copy(state.eigvecs) : _empty(state.eigvecs)
+        if mod(state.step, contparams.save_eig_every_step) == 0
+            eigvecs = contparams.save_eigenvectors ? _copy(state.eigvecs) : _empty(state.eigvecs)
             push!(br.eig, (eigenvals = state.eigvals,
                             eigenvecs = eigvecs,
                             converged = state.convergedEig,
@@ -462,7 +463,8 @@ function iterate_from_two_points(it::ContIterable,
                                     u₀, p₀::T,
                                     u₁, p₁::T; 
                                     _verbosity = it.verbosity) where {T}
-    ds = it.contparams.ds
+    contparams = getcontparams(it)
+    ds = contparams.ds
     z0 = BorderedArray(_copy(u₀), p₀)
     z1 = BorderedArray(_copy(u₁), p₁)
     # Compute the eigenvalues to get the type of eigenvecs type. Required for creating a ContResult.
@@ -484,7 +486,7 @@ function iterate_from_two_points(it::ContIterable,
                         z = z1, # current solution
                         z_old = z0,
                         converged = true,
-                        ds = it.contparams.ds,
+                        ds = contparams.ds,
                         eigvals,
                         eigvecs,
                         eventValue = (cbval, cbval),
@@ -573,7 +575,7 @@ function continuation!(it::ContIterable, state::ContState, contRes::ContResult)
         # the new solution has been successfully computed
         # we perform saving, plotting, computation of eigenvalues...
         # the case state.step = 0 was just done above
-        if converged(state) && (state.step <= it.contparams.max_steps) && (state.step > 0)
+        if converged(state) && (state.step <= contparams.max_steps) && (state.step > 0)
             # detection of fold points based on parameter monotony, mutates contRes.specialpoint
             # if we detect bifurcations based on eigenvalues, we disable fold detection to avoid duplicates
             if contparams.detect_fold && contparams.detect_bifurcation < 2
@@ -762,7 +764,7 @@ function _continuation(prob::AbstractBifurcationProblem,
         contresult = _merge(resfwd, resbwd) # TYPE-UNSTABLE?
         # we have to update the branch if saved on a file
         # basically this removes "branchfw" or "branchbw" in file and append "branch"
-        itfwd.contparams.save_to_file && save_to_file(itfwd, contresult)
+        getcontparams(itfwd).save_to_file && save_to_file(itfwd, contresult)
         return contresult
     else
         contresult = continuation(itfwd)

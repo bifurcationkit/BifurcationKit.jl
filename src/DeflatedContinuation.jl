@@ -112,7 +112,7 @@ function updatebranch!(dcIter::DefContIterable,
 
     getpredictor!(state, it)
     pbnew = re_make(getprob(it); u0 = _copy(getx(state)), params = setparam(it, current_param))
-    sol1 = solve(pbnew, defOp, it.contparams.newton_options, alg.jacobian;
+    sol1 = solve(pbnew, defOp, getcontparams(it).newton_options, alg.jacobian;
                     normN = it.normC,
                     callback = it.callback_newton,
                     iterationC = step,
@@ -130,12 +130,12 @@ function updatebranch!(dcIter::DefContIterable,
         alg.update_deflation_op(defOp, sol1.u, current_param)
 
         # compute stability and bifurcation points
-        compute_eigenelements(it.contparams) && compute_eigenvalues!(it, state)
+        compute_eigenelements(getcontparams(it)) && compute_eigenvalues!(it, state)
 
         # verbose stability
         (it.verbosity > 0) && printstyled(color=:green,"├─ Computed ", length(state.eigvals), " eigenvalues, #unstable = ", state.n_unstable[1], "\n")
 
-        if it.contparams.detect_bifurcation > 1 && detect_bifurcation(state)
+        if getcontparams(it).detect_bifurcation > 1 && detect_bifurcation(state)
             # we double-check that the previous line, which mutated `state`, did not remove the bifurcation point
             if detect_bifurcation(state)
                 _, bifpt = get_bifurcation_type(it, state, :guess, getinterval(current_param, current_param-ds))

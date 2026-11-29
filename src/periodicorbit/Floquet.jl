@@ -56,7 +56,7 @@ struct FloquetQaD{E <: AbstractEigenSolver } <: AbstractFloquetSolver
 end
 geteigenvector(eig::FloquetQaD, vecs, n::Union{Int, AbstractVector{Int64}}) = geteigenvector(eig.eigsolver, vecs, n)
 
-function compute_eigenvalues(fl::FloquetQaD, iter::ContIterable, state, u0, par, nev = iter.contparams.nev; k...)
+function compute_eigenvalues(fl::FloquetQaD, iter::ContIterable, state, u0, par, nev = getcontparams(iter).nev; k...)
     wrap = get_wrap_po(iter)
     monodromy = if fl.matrix_free
         # Matrix Free version
@@ -414,7 +414,7 @@ end
 
 geteigenvector(fl::FloquetGEV, vecs, n::Union{Int, AbstractVector{Int64}}) = geteigenvector(fl.eigsolver, vecs, n)
 
-function compute_eigenvalues(eig::FloquetGEV, iter::ContIterable{Tkind}, state, u0, par, nev = iter.contparams.nev; k...) where {Tkind <: AbstractContinuationKind}
+function compute_eigenvalues(eig::FloquetGEV, iter::ContIterable{Tkind}, state, u0, par, nev = getcontparams(iter).nev; k...) where {Tkind <: AbstractContinuationKind}
     wrappo = getprob(iter)
     disc = get_discretization(wrappo)
     J = jacobian(wrappo, u0, par)
@@ -525,7 +525,7 @@ function FloquetColl(;eigls::AbstractEigenSolver = DefaultEig(), cache = nothing
 end
 FloquetColl(eigls::FloquetColl) = eigls
 
-function compute_eigenvalues(eig::FloquetColl, iter::ContIterable{Tkind}, state, u0, par, nev = iter.contparams.nev; k...) where {Tkind <: AbstractContinuationKind}
+function compute_eigenvalues(eig::FloquetColl, iter::ContIterable{Tkind}, state, u0, par, nev = getcontparams(iter).nev; k...) where {Tkind <: AbstractContinuationKind}
     wrapcoll = get_wrap_po(iter)
     coll = get_discretization(wrapcoll)
     J = jacobian(wrapcoll, u0, par)

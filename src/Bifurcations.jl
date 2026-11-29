@@ -38,7 +38,7 @@ function locate_fold!(contres::ContResult, iter::ContIterable, state::ContState)
     lazy_params = StructArrays.LazyRows(branch)
 
     # Fold point detection based on continuation parameter monotony
-    if iter.contparams.detect_fold &&
+    if getcontparams(iter).detect_fold &&
                 length(branch) > 2 &&
                 detect_fold(lazy_params[n_br-2].param, lazy_params[n_br-1].param, lazy_params[n_br].param)
         if iter.verbosity > 0
@@ -167,7 +167,7 @@ function locate_bifurcation!(iter::ContIterable, _state::ContState, verbose::Boo
     n2, n1 = _state.n_unstable
     if n1 == -1 || n2 == -1 return :none, (zero(𝒯), zero(𝒯)) end
 
-    contParams = iter.contparams
+    contParams = getcontparams(iter)
     
     if abs(_state.ds) < contParams.dsmin; return :none, (zero(𝒯), zero(𝒯)); end
     verbose && println("├─── [Bisection] initial ds = ", _state.ds)

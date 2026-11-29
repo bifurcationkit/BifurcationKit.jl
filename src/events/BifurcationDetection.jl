@@ -22,7 +22,7 @@ function _finaliser_sae!(event_point, it, state, success)
     p = oftype(p0, argmin(x -> abs(x - p0), ps))
 
     prob = getprob(it)
-    (;newton_options, ) = it.contparams
+    (;newton_options, ) = getcontparams(it)
     sol = solve(re_make(prob; params = setparam(it, p), u0 = event_point.x),
                             Newton(),
                             newton_options; 

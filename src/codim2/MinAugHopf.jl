@@ -326,7 +326,7 @@ This function turns an initial guess for a Hopf point into a solution to the Hop
 # Simplified call:
 Simplified call to refine an initial guess for a Hopf point. More precisely, the call is as follows
 
-    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = br.contparams.newton_options, kwargs...)
+    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = getcontparams(br).newton_options, kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -404,7 +404,7 @@ end
 
 function newton_hopf(br::AbstractBranchResult, ind_hopf::Int;
             prob = getprob(br),
-            options = br.contparams.newton_options,
+            options = getcontparams(br).newton_options,
             kw...)
     guessₕ = hopf_point(br, ind_hopf)
     bifpt = br.specialpoint[ind_hopf]
@@ -416,7 +416,7 @@ function newton_hopf(br::AbstractBranchResult, ind_hopf::Int;
         error("You must save the eigenvectors for this to work.")
     end
     ζ = geteigenvector(options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
-    return newton_hopf(prob, guessₕ, getparams(br), options; nev = br.contparams.nev, ζ, kw...)
+    return newton_hopf(prob, guessₕ, getparams(br), options; nev = getcontparams(br).nev, ζ, kw...)
 end
 
 function update!(𝐏𝐛::HopfMAProblem, iter, state::ContState)
@@ -452,7 +452,7 @@ function update!(𝐏𝐛::HopfMAProblem, iter, state::ContState)
     𝐇.b .= bd_vec.v ./ 𝐇.norm(bd_vec.v)
 
     # we stop continuation at Bogdanov-Takens points
-    threshBT = 100 * iter.contparams.newton_options.tol
+    threshBT = 100 * getcontparams(iter).newton_options.tol
     # if the frequency is null, this is not a Hopf point, we halt the process
     isbt = abs(ω) < threshBT
 
@@ -625,10 +625,10 @@ end
 function continuation_hopf(prob,
                         br::AbstractBranchResult, ind_hopf::Int64,
                         lens2::AllOpticTypes,
-                        options_cont::ContinuationPar = br.contparams;
+                        options_cont::ContinuationPar = getcontparams(br);
                         alg = getalg(br),
                         normC = norm,
-                        nev = br.contparams.nev,
+                        nev = getcontparams(br).nev,
                         start_with_eigen = false,
                         bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                         bdlinsolver_adjoint = bdlinsolver,

@@ -27,7 +27,7 @@ function (eigw::EigenWave)(J, nev; kw...)
     return eig(J, nev; kw...)
 end
 
-function compute_eigenvalues(eigw::EigenWave, iter::ContIterable, state, u0, par, nev = iter.contparams.nev; k...)
+function compute_eigenvalues(eigw::EigenWave, iter::ContIterable, state, u0, par, nev = getcontparams(iter).nev; k...)
     wrap = getprob(iter)
     twprob = get_discretization(wrap)
     J = if eigw.matrix_free
@@ -39,7 +39,7 @@ function compute_eigenvalues(eigw::EigenWave, iter::ContIterable, state, u0, par
     return eigw(J, nev; iter, state, k...)
 end
 
-@views function compute_eigenvalues(eigw::EigenWave{ <: EigenDAE}, iter::ContIterable, state, u0, par, nev = iter.contparams.nev; kw...)
+@views function compute_eigenvalues(eigw::EigenWave{ <: EigenDAE}, iter::ContIterable, state, u0, par, nev = getcontparams(iter).nev; kw...)
     wrap = getprob(iter)
     twprob = get_discretization(wrap)
     prob = twprob.prob_vf
@@ -95,7 +95,7 @@ function (geig::GEigenWave)(J, nev; kw...)
     return eig(J, nev; kw...)
 end
 
-@views function compute_eigenvalues(geigw::GEigenWave{<: EigenDAE}, iter::ContIterable, state, u0, par, nev = iter.contparams.nev; kw...)
+@views function compute_eigenvalues(geigw::GEigenWave{<: EigenDAE}, iter::ContIterable, state, u0, par, nev = getcontparams(iter).nev; kw...)
     wrap = getprob(iter)
     twprob = get_discretization(wrap)
     prob = twprob.prob_vf

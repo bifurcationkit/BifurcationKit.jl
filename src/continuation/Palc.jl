@@ -157,7 +157,7 @@ function corrector!(state::AbstractContinuationState,
                     it::AbstractContinuationIterable,
                     alg::PALC;
                     kwargs...)
-    if state.z_pred.p <= it.contparams.p_min || state.z_pred.p >= it.contparams.p_max
+    if state.z_pred.p <= getcontparams(it).p_min || state.z_pred.p >= getcontparams(it).p_max
         state.z_pred.p = clamp_predp(state.z_pred.p, it)
         return corrector!(state, it, Natural(); kwargs...)
     end

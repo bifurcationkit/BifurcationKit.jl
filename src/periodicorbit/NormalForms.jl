@@ -138,7 +138,7 @@ end
         return BranchPointPO(x0, period, real.(ζs), ζ★, bp0, prob_sh, true)
     end
     # newton parameter
-    optn = br.contparams.newton_options
+    optn = getcontparams(br).newton_options
     branch_point_normal_form(pbwrap, bp0, (ζ, ζs, ζ₀), optn, bifpt.τ; verbose, nev, kwargs_nf...)
 end
 
@@ -232,7 +232,7 @@ function branch_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
         return branch_normal_form_iooss(pbwrap, bp0; detailed, verbose, nev, kwargs_nf...)
     end 
     # method based on Poincaré Return Map (PRM), newton parameter
-    optn = br.contparams.newton_options
+    optn = getcontparams(br).newton_options
     return branch_normal_form_prm(pbwrap, bp0, optn; verbose, nev, kwargs_nf...)
 end
 
@@ -626,7 +626,7 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh,
     end
 
     # newton parameter
-    optn = br.contparams.newton_options
+    optn = getcontparams(br).newton_options
     return period_doubling_normal_form(pbwrap, pd0, (ζ₋₁, ζs), optn; verbose, nev, kwargs_nf...)
 end
 
@@ -731,7 +731,7 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
     end
     # method based on Poincaré Return Map (PRM)
     # newton parameter
-    optn = br.contparams.newton_options
+    optn = getcontparams(br).newton_options
     return period_doubling_normal_form_prm(pbwrap, pd0, optn; detailed, verbose, nev, kwargs_nf...)
 end
 
@@ -1145,7 +1145,7 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
 
     if prm_type # method based on Poincare Return Map (PRM)
         # newton parameter
-        optn = br.contparams.newton_options
+        optn = getcontparams(br).newton_options
         return neimark_sacker_normal_form_prm(pbwrap, ns0, optn; verbose, nev, kwargs_nf...)
     end
     # method based on Iooss method
@@ -1466,7 +1466,7 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
     end
 
     # newton parameter
-    optn = br.contparams.newton_options
+    optn = getcontparams(br).newton_options
     return neimark_sacker_normal_form(pbwrap, ns0, (1, 1), optn; verbose, nev, kwargs_nf...)
 end
 

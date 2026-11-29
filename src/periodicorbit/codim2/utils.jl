@@ -3,7 +3,7 @@ function compute_eigenvalues(eig::FoldEig,
                             state,
                             u0,
                             par,
-                            nev = iter.contparams.nev; 
+                            nev = getcontparams(iter).nev;
                             k...)
     z = state.z
     x = getvec(z.u) # fold point

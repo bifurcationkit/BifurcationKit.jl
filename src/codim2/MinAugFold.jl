@@ -198,7 +198,7 @@ This function turns an initial guess for a Fold point into a solution to the Fol
 # Simplified call
 Simplified call to refine an initial guess for a Fold point. More precisely, the call is as follows
 
-    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = br.contparams.newton_options, kwargs...)
+    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = getcontparams(br).newton_options, kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -275,12 +275,12 @@ end
 
 function newton_fold(br::AbstractBranchResult, ind_fold::Int;
                 prob = getprob(br),
-                options = br.contparams.newton_options,
+                options = getcontparams(br).newton_options,
                 kw...)
     foldpointguess = fold_point(br, ind_fold)
     bifpt = br.specialpoint[ind_fold]
     ζ = bifpt.τ.u
-    return newton_fold(prob, foldpointguess, getparams(br), options; nev = br.contparams.nev, ζ, kw...)
+    return newton_fold(prob, foldpointguess, getparams(br), options; nev = getcontparams(br).nev, ζ, kw...)
 end
 
 function update!(probma::FoldMAProblem, iter, state::ContState)
@@ -463,10 +463,10 @@ end
 function continuation_fold(prob,
                 br::AbstractBranchResult, ind_fold::Int,
                 lens2::AllOpticTypes,
-                options_cont::ContinuationPar = br.contparams ;
+                options_cont::ContinuationPar = getcontparams(br) ;
                 alg = getalg(br),
                 normC = norm,
-                nev = br.contparams.nev,
+                nev = getcontparams(br).nev,
                 start_with_eigen = false,
                 bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                 bdlinsolver_adjoint = bdlinsolver,
@@ -550,7 +550,7 @@ function test_discrete_event_from_fold(iter, state)
     if isnothing(state.eigvals)
         iter.prob.prob.ZH = 1
     else
-        ϵ = iter.contparams.tol_stability
+        ϵ = getcontparams(iter).tol_stability
         ρ = minimum(abs ∘ real, state.eigvals)
         iter.prob.prob.ZH = mapreduce(x -> ((real(x) > ρ) & (imag(x) > ϵ)), +, state.eigvals)
     end

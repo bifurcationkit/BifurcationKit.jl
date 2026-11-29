@@ -39,10 +39,10 @@ function locate_event!(event::AbstractEvent, iter, _state, verbose::Bool = true)
         return :converged, getinterval(getp(_state), getpreviousp(_state))
     end
 
-    if abs(_state.ds) < iter.contparams.dsmin; return :none, (zero(𝒯), zero(𝒯)); end
+    if abs(_state.ds) < getcontparams(iter).dsmin; return :none, (zero(𝒯), zero(𝒯)); end
 
     # get continuation parameters
-    contParams = iter.contparams
+    contParams = getcontparams(iter)
 
     n2, n1 = nb_signs(_state.eventValue[1], event), nb_signs(_state.eventValue[2], event)
     verbose && println("────▶ Entering [location event], indicator of 2 last events = ", (n2, n1))

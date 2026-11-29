@@ -291,7 +291,7 @@ function get_normal_form1d(prob::AbstractBifurcationProblem,
     verbose && println("━"^53*"\n┌─ Normal form computation for 1d kernel")
     verbose && println("├─ analyse bifurcation at p = ", bifpt.param)
 
-    options = br.contparams.newton_options
+    options = getcontparams(br).newton_options
 
     p = bifpt.param
     # parameter for vector field
@@ -778,7 +778,7 @@ function get_normal_formNd(prob::AbstractBifurcationProblem,
                 # we recompute the eigen-elements if there were not saved during the computation of the branch
                 _λ, _ev, _ = options.eigsolver(L, max(nev, max(nev, length(rightEv))))
                 verbose && (println("──▶ (λs, λs (recomputed)) = "); display(hcat(rightEv, _λ[eachindex(rightEv)])))
-                if norm(_λ[eachindex(rightEv)] - rightEv, Inf) > br.contparams.tol_stability
+                if norm(_λ[eachindex(rightEv)] - rightEv, Inf) > getcontparams(br).tol_stability
                     @warn "We did not find the correct eigenvalues (see 1st col).\nWe found the eigenvalues displayed in the second column:\n $(display(hcat(rightEv, _λ[eachindex(rightEv)]))).\n Difference between the eigenvalues:" display(_λ[eachindex(rightEv)] - rightEv)
                 end
                 ζs = convert(Vector{𝒯eigvec}, [_copy(geteigenvector(options.eigsolver, _ev, ii)) for ii in indev-N+1:indev])
@@ -1177,7 +1177,7 @@ function hopf_normal_form(prob::AbstractBifurcationProblem,
     end
 
     verbose && println("━"^53*"\n──▶ Hopf normal form computation")
-    options = br.contparams.newton_options
+    options = getcontparams(br).newton_options
 
     # bifurcation point
     bifpt = br.specialpoint[ind_hopf]
@@ -1551,7 +1551,7 @@ function neimark_sacker_normal_form(prob::AbstractBifurcationProblem,
 
     verbose && println("━"^53*"\n──▶ Neimark-Sacker normal form computation")
 
-    options = br.contparams.newton_options
+    options = getcontparams(br).newton_options
 
     # bifurcation point
     bifpt = br.specialpoint[ind_ns]
