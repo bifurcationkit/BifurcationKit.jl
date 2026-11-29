@@ -159,9 +159,13 @@ jacobian_adjoint_neimark_sacker(::PeriodicOrbitFunctionalTrap, x, par, ω) = err
 is_supercritical(br::AbstractResult{<: NSPeriodicOrbitCont}, ind::Int) = real(br.CH[ind]) < 0
 is_supercritical(br::AbstractResult{<: PDPeriodicOrbitCont}, ind::Int) = real(br.GPD[ind]) < 0
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function test_discrete_event_from_fold(::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state) #TODO: really necessary?
+    return 1 # this disable ZH detection and labelling from Fold-PO continuation
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function _correct_event_labels(contres::ContResult{<: Union{FoldPeriodicOrbitCont, PDPeriodicOrbitCont, NSPeriodicOrbitCont}})
     conversion = if get_formulation(getprob(contres)) isa FoldMinimallyAugmentedFormulation
-        Dict(:bp => :R1, :hopf => :foldNS, :fold => :cusp, :nd => :foldns, :pd => :foldpd, :bt => :R1, :zh => :foldNS, :btcusp => :R1, :ns => :foldNS)
+        Dict(:bp => :R1, :ns => :foldNS, :fold => :cusp, :nd => :nd, :pd => :foldpd, :bt => :R1, :btcusp => :R1)
     elseif get_formulation(getprob(contres)) isa PeriodDoublingMinimallyAugmentedFormulation
         Dict(:bp => :foldpd, :ns => :pdNS, :pd => :R2)
     elseif get_formulation(getprob(contres)) isa NeimarkSackerMinimallyAugmentedFormulation
