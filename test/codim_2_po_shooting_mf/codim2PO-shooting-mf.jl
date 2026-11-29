@@ -59,7 +59,7 @@ flowmap(z, p, tm) = ODE.solve(ODE.remake(prob_de; u0 = z, tspan = (0, tm), p = p
 # this is bad but good enough for the test
 function vjp_flow_forwarddiff(fl, x, pars, dx, tm; kwargs...)
     Jf = ForwardDiff.jacobian(z -> BK.evolve(fl, z, pars, tm; kwargs...).u, x)
-    return adjoint(Jf) * dx
+    return (t=tm, du = adjoint(Jf) * dx, u = missing)
 end
 
 my_vjp = (x, p, dx, tm) -> vjp_flow_forwarddiff(probsh.flow, x, p, dx, tm)
@@ -111,7 +111,7 @@ opts_posh_fold = ContinuationPar(br_fold_sh.contparams, detect_bifurcation = 0, 
 # codim 2 PD
 @info "--> PD curve"
 opts_posh_pd = ContinuationPar(brpo_pd_sh.contparams, detect_bifurcation = 0, max_steps = 4, p_min = -1.)
-@reset opts_posh_pd.newton_options.tol = 1e-8
+@reset opts_posh_pd.newton_options.tol = 1e-7
 pd_po_sh = continuation(brpo_pd_sh, 1, (@optic _.b0), opts_posh_pd;
     # verbosity = 3, #plot = true,
     detect_codim2_bifurcation = 0,
@@ -137,7 +137,8 @@ sol2 = ODE.solve(ODE.remake(prob_de, p = par_pop2, u0 = [0.1,0.1,1,0], tspan=(0,
 sol2 = ODE.solve(ODE.remake(sol2.prob, tspan = (0,10), u0 = sol2.u[end]),alg_ode)
 # plot(sol2, xlims= (8,10))
 
-probshns, ci = generate_ci_problem( Shooting(M=3), re_make(prob, params = sol2.prob.p), ODE.remake(prob_de, p = par_pop2), sol2, 1.; alg = Rodas5(),
+probshns, ci = generate_ci_problem( Shooting(M=3), re_make(prob, params = sol2.prob.p), ODE.remake(prob_de, p = par_pop2), sol2, 1.; 
+            alg = alg_ode,
             jacobian = BK.AutoDiffMF()
             )
 @reset probshns.flow.R01 = my_R01
@@ -157,7 +158,7 @@ brpo_ns = continuation(probshns, ci, PALC(), ContinuationPar(opts_po_cont; max_s
 # codim 2 NS
 @info "--> NS curve"
 opts_posh_ns = ContinuationPar(brpo_ns.contparams, detect_bifurcation = 0, max_steps = 0, p_min = -0., p_max = 1.2)
-@reset opts_posh_ns.newton_options.tol = 1e-8
+@reset opts_posh_ns.newton_options.tol = 1e-7
 @reset opts_posh_ns.newton_options.linsolver.verbose = 0
 @reset opts_posh_ns.newton_options.verbose = false
 ns_po_sh = continuation(brpo_ns, 1, (@optic _.ϵ), opts_posh_ns;

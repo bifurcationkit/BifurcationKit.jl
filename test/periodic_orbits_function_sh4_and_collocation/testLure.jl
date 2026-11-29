@@ -3,6 +3,7 @@ using LinearAlgebra, Test
 using BifurcationKit
 const BK = BifurcationKit
 import OrdinaryDiffEq as ODE
+import RecursiveArrayTools as RA
 ####################################################################################################
 record_from_solution(x, p; k...) = (u1 = x[1], u2 = x[2])
 
@@ -22,11 +23,8 @@ end
 
 # stacked system [lur(u); jvp of lur along du] used to compute the monodromy
 function lurStack(u, p, t = 0.)
-    x = u[1:3]
-    dx = u[4:6]
-    f = lur(x, p)
-    jvp = dlur(x, dx, p)
-    [f[1], f[2], f[3], jvp[1], jvp[2], jvp[3]]
+    x, dx = u.x
+    RA.ArrayPartition(lur(x, p), dlur(x, dx, p))
 end
 
 function plotPO(x, p; iter, state, k...)
@@ -147,7 +145,7 @@ let
 end
 ####################################################################################################
 probsh = ODE.ODEProblem(lur, zeros(3), (0., 1), BK.getparams(prob); abstol = 1e-12, reltol = 1e-10)
-probsh_monodromy = ODE.ODEProblem(lurStack, zeros(6), (0., 1), BK.getparams(prob); abstol = 1e-12, reltol = 1e-10)
+probsh_monodromy = ODE.ODEProblem(lurStack, RA.ArrayPartition(zeros(3), zeros(3)) , (0., 1), BK.getparams(prob); abstol = 1e-12, reltol = 1e-10)
 
 # continuation parameters
 opts_po_cont = ContinuationPar(dsmax = 0.02, ds= -0.001, dsmin = 1e-4, max_steps = 122, tol_stability = 1e-5, detect_bifurcation = 3, plot_every_step = 10, n_inversion = 8, nev = 3)

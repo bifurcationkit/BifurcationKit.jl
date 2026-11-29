@@ -3,6 +3,7 @@ using ForwardDiff, Test
 using BifurcationKit, LinearAlgebra
 import OrdinaryDiffEq as ODE
 using OrdinaryDiffEqVerner: Vern9
+import RecursiveArrayTools as RA
 const BK = BifurcationKit
 const FD = ForwardDiff
 
@@ -20,10 +21,11 @@ Fsl(x, p) = Fsl!(similar(x), x, p)
 dFsl(x, dx, p) = FD.derivative(t -> Fsl(x .+ t .* dx, p), zero(dx[1]*x[1]))
 
 function FslMono!(f, x, p, t)
-    u = x[1:2]
-    du = x[3:4]
-    Fsl!(f[1:2], u, p, t)
-    f[3:4] .= dFsl(u, du, p)
+    u = x.x[1]
+    du = x.x[2]
+    Fsl!(f.x[1], u, p, t)
+    f.x[2] .= dFsl(u, du, p)
+    return f
 end
 ####################################################################################################
 let
@@ -35,7 +37,7 @@ optconteq = ContinuationPar(ds = -0.01, p_min = -0.5, n_inversion = 8)
 br = continuation(prob_vf, PALC(), optconteq)
 ####################################################################################################
 odeprob = ODE.ODEProblem(Fsl!, u0, (0., 100.), par_hopf)
-probMono = ODE.ODEProblem(FslMono!, vcat(u0, u0), (0., 100.), par_hopf)
+probMono = ODE.ODEProblem(FslMono!, RA.ArrayPartition(u0, u0), (0., 100.), par_hopf)
 BK._apply_vector_field(ODE.ODEProblem(Fsl!, u0, (0., 100.), par_sl), zeros(2), u0, par_sl)
 ####################################################################################################
 sol = ODE.solve(odeprob, Vern9(), abstol=1e-9, reltol=1e-6)

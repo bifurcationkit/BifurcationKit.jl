@@ -8,7 +8,10 @@ import SciMLBase
     "ODE time stepper passed to DifferentialEquations.solve"
     alg::Talg
 
-    "Store the ODEProblem associated to the flow of the variational problem"
+    "Store the ODEProblem associated to the flow of the variational problem.
+    For out-of-place problems, the vector field must accept and return a
+    `RecursiveArrayTools.ArrayPartition(x, dx)` holding the state `x` and the
+    tangent vector `dx` (see `_dflow_jvp_serial`)."
     odeprob_mono::TprobMono = nothing
 
     "ODE time stepper passed to DifferentialEquations.solve for the variational problem"
@@ -84,6 +87,15 @@ _apply_vector_field(prob::EnsembleProblem, o, x, p) = _apply_vector_field(prob.p
 @inline _isinplace(pb::ODEProblem) = isinplace_sciml(pb)
 @inline _isinplace(pb::EnsembleProblem) = isinplace_sciml(pb.prob)
 
+
+@inline _convert_scalartype_flow_de(::Type{T}, a) where {T} = VI.scalartype(a) === T ? a : convert.(T, a)
+
+@inline function _jvp_flow_monodromy_state(x, dx)
+    T = promote_type(VI.scalartype(x), VI.scalartype(dx))
+    return RecursiveArrayTools.ArrayPartition(_copy(_convert_scalartype_flow_de(T, x)), 
+                                              _copy(_convert_scalartype_flow_de(T, dx)))
+end
+
 function _flow(x, pars, tm, pb::ODEProblem, alg; kwargs...)
     _prob = SciMLBase.remake(pb; u0 = x, tspan = (zero(tm), tm), p = pars)
     sol = SciMLBase.solve(_prob, alg; save_everystep = false, kwargs...)
@@ -130,13 +142,38 @@ function monodromy_matrix!(J, fl::FlowDE, x, pars, tm; k_de...)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Differential of the flow, aka JVP
+"""
+$(TYPEDSIGNATURES)
+
+Compute the differential (JVP) of the flow at `x` along `dx` over time `tm` by
+solving the variational problem `pb_monodromy_jvp`.
+
+The initial condition of the variational problem is assembled as the
+`RecursiveArrayTools.ArrayPartition(x, dx)` after promoting `x` and `dx` to the
+common scalar type `T = promote_type(eltype(x), eltype(dx))`. Its first component
+holds the state `x` and its second component the tangent vector `dx`. When only
+one component carries dual numbers (for example `x` is a `ForwardDiff.Dual` in
+`R20`), the other component is converted to the same dual type with zero partials.
+Consequently, for an out-of-place problem, the vector field of
+`pb_monodromy_jvp` must accept and return an `ArrayPartition` with the same type
+as this initial condition, for example:
+
+```julia
+function mono_rhs(u, p, t)
+    x, dx = u.x
+    return RecursiveArrayTools.ArrayPartition(F(x, p), dF(x, p) * dx)
+end
+```
+
+Returning a plain vector (for instance `vcat(F(x, p), dF(x, p) * dx)`) gives a
+non-constant type error from the ODE solver. The solution is split back into
+`(u = sol.x[1], du = sol.x[2])`.
+"""
 function _dflow_jvp_serial(x::AbstractVector, p, dx, tm, pb_monodromy_jvp::ODEProblem, alg; k...)
-    n = length(x)
     _prob = SciMLBase.remake(pb_monodromy_jvp; 
-        u0 = RecursiveArrayTools.ArrayPartition(x, dx), 
+        u0 = _jvp_flow_monodromy_state(x, dx), 
         tspan = (zero(tm), tm), 
         p)
-    # the use of concrete_solve makes it compatible with Zygote
     sol = SciMLBase.solve(_prob, alg; save_everystep = false, k...).u[end]
     return (t = tm, u = sol.x[1], du = sol.x[2])
 end
@@ -164,13 +201,15 @@ function jvp(fl::FlowDE{T1}, x::AbstractArray, pars, dx, tm;  kw...) where {T1 <
     # Compat: accept both SciMLBase v1/v2 (prob, i, repeat) and v3 (prob, ctx) prob_func signatures.
     _prob_func = (prob, ctx_or_i, _rest...) -> begin
         ii = ctx_or_i isa Integer ? ctx_or_i : ctx_or_i.sim_id
+        # Same convention as `_dflow_jvp_serial`: the state is an
+        # `ArrayPartition(x, dx)` with both components promoted to a common scalar type.
         SciMLBase.remake(prob, 
-            u0 = _recast_u0(prob, RecursiveArrayTools.ArrayPartition(x[:, ii], dx[:, ii])), 
+            u0 = _recast_u0(prob, _jvp_flow_monodromy_state(x[:, ii], dx[:, ii])), 
             tspan = (zero(tm[ii]), tm[ii]), 
             p = pars)
     end
     _epb = setproperties(fl.odeprob_mono, 
-        output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end][1], du = sol.u[end][2]), false), 
+        output_func = (sol, _ctx_or_i) -> ((t = sol.t[end], u = sol.u[end].x[1], du = sol.u[end].x[2]), false), 
         prob_func = _prob_func)
     sol = SciMLBase.solve(_epb, fl.alg_mono, EnsembleThreads(); trajectories = size(x, 2), save_everystep = false, kw...)
     return sol.u
