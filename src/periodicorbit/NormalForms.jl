@@ -436,8 +436,8 @@ end
     Av = zeros(𝒯, N, m*Ntst)
     Bvv = zeros(𝒯, N, m*Ntst)
     @inbounds for p in axes(u0g, 2)
-        up = @view u0g[:, p]
-        vp = @view vg[:, p]
+        up = u0g[:, p]
+        vp = vg[:, p]
         Fu0g[:, p] .= F(up, par)
         F01g[:, p] .= r01(up, par)
         F11vg[:, p] .= r11(up, par, vp)
