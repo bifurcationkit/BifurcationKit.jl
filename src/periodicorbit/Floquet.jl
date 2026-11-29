@@ -717,7 +717,7 @@ end
         # Jcop[rg, rg .+ N] .= UpperTriangular(F.factors)
         push!(upper_triangular, F.U)
 
-        # # Jcop[rg, rN] .= F.L \ (F.P * J[rg, rN])
+        # Jcop[rg, rN] .= F.L \ (F.P * J[rg, rN])
         # blockₙ .= J[rg, rN][p,:]
         # ldiv!(blockₙ₂, Lₜ, blockₙ)
         # Jcop[rg, rN] .= blockₙ₂

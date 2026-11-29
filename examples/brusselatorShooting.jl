@@ -152,7 +152,7 @@ prob = ODE.ODEProblem(vf,  sol0, (0.0, 520.), par_bru) # gives 0.22s
 using OrdinaryDiffEqBDF
 sol = @time ODE.solve(prob, QNDF(); abstol = 1e-10, reltol = 1e-8, progress = true);
 ####################################################################################################
-using OrdinaryDiffEqRosenbrock
+using OrdinaryDiffEqVerner
 M = 10
 dM = 3
 orbitsection = Array(list_of_time_steps[:, 1:dM:M])
@@ -212,14 +212,14 @@ eig = EigKrylovKit(tol= 1e-12, x₀ = rand(2n), verbose = 0, dim = 40)
 # newton parameters
 optn_po = NewtonPar(verbose = true, tol = 1e-9,  max_iterations = 25, linsolver = ls, eigsolver = eig)
 # continuation parameters
-opts_po_cont = ContinuationPar(dsmax = 0.03, ds= 0.01, p_max = 1.5, max_steps = 100, newton_options = optn_po, nev = 15, tol_stability = 1e-2, detect_bifurcation = 3, plot_every_step = 2, save_sol_every_step = 2)
+opts_po_cont = ContinuationPar(dsmax = 0.03, ds= 0.01, p_max = 2.2, max_steps = 100, newton_options = optn_po, nev = 15, tol_stability = 1e-2, detect_bifurcation = 3, plot_every_step = 10)
 
-Mt = 2
+Mt = 3
 br_po = continuation(
     br, 1,
     # arguments for continuation
     opts_po_cont, 
-    Shooting(Mt, prob, Rodas4P(); abstol = 1e-11, reltol = 1e-9, parallel = true,
+    Shooting(Mt, prob, Vern9(); abstol = 1e-11, reltol = 1e-9, parallel = true,
             jacobian = BK.FiniteDifferencesMF(),
             # jacobian = BK.AutoDiffMF(),
             );
@@ -234,19 +234,17 @@ br_po = continuation(
     plot_solution = (x, p; kwargs...) -> plot!(x[1:end-1]; label = "", kwargs...),
     normC = norminf)
 
-br_po2 = continuation(deepcopy(br_po), 1, setproperties(br_po.contparams, detect_bifurcation = 0, max_steps = 50, ds = -0.01);
+br_po2 = continuation(deepcopy(br_po), 1, setproperties(br_po.contparams, detect_bifurcation = 3, max_steps = 50, ds = -0.01);
     verbosity = 3, plot = true,
-    ampfactor = .2, δp = 0.01,
+    ampfactor = .1, 
+    δp = 0.005,
+    usedeflation = true,
+    normal_form_kwargs = (;detailed = Val(false)),
     linear_algo = MatrixFreeBLS(@set ls.N = 2+2n*Mt),
-    # usedeflation = true,
-    plot_solution = (x, p; kwargs...) -> begin
-        BK.plot_periodic_shooting!(x[1:end-1], Mt; kwargs...)
-        plot!(br_po; subplot = 1)
-    end,
     callback_newton = BK.cbMaxNorm(20),
     )
 
-plot(br_po, br_po2, legend=false)
+plot(br_po, br_po2,)
 ####################################################################################################
 # Multiple Poincare Shooting with Hyperplane parametrization
 dM = 5
@@ -308,7 +306,7 @@ br_po = continuation(
     opts_po_cont,
     PoincareShooting(Mt,
                     prob,
-                    QNDF(); 
+                    Vern9(); 
                     abstol = 1e-10,
                     reltol = 1e-8,
                     parallel = false,

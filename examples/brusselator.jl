@@ -139,9 +139,9 @@ plot(br_hopf)
 end
 
 opt_po = NewtonPar(verbose = true, max_iterations = 15, tol = 1e-11)
-opts_po_cont = ContinuationPar(dsmin = 0.001, dsmax = 0.04, p_max = 2.2, max_steps = 200, newton_options = opt_po,
-    plot_every_step = 1, nev = 11, tol_stability = 1e-6,
-    detect_bifurcation = 3, max_bisection_steps = 15, n_inversion = 4)
+opts_po_cont = ContinuationPar(dsmin = 0.001, dsmax = 0.04, p_max = 2.2, max_steps = 100, newton_options = opt_po,
+    plot_every_step = 5, nev = 11, tol_stability = 1e-4,
+    detect_bifurcation = 3, n_inversion = 4)
 
 probPO = Trapeze(M = 51; N = 2n, jacobian = BK.BorderedSparseInplace())
 # probPO = Collocation(20,2; N=2n, jacobian = BK.FullSparseInplace())

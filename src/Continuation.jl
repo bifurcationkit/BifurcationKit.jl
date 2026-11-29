@@ -426,7 +426,7 @@ function Base.iterate(it::ContIterable; _verbosity = it.verbosity)
                  iterationC = 0,
                  p = p₀)
     if  ~converged(sol₀)
-        printstyled("\nNewton failed to converge for the initial guess on the branch. Residuals:\n", color = :red)
+        printstyled("\nNewton failed to converge for the initial guess on the branch.\nMaybe you can try a different norm (like norminf).\nResiduals:\n", color = :red)
         display(sol₀.residuals)
         error("Stopping continuation.")
     end

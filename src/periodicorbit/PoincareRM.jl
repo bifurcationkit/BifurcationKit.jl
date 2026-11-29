@@ -289,7 +289,7 @@ end
 function __poincare_solve_options(optn::NewtonPar)
     return NewtonPar(; tol = optn.tol,
                        max_iterations = optn.max_iterations,
-                       verbose = optn.verbose,)
+                       verbose = optn.verbose,)# TODO: improve this hack
 end
 
 function _evolve_flow_coll(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl}, x, par, T; u0 = nothing)

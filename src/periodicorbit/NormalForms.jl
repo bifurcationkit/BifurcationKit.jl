@@ -124,10 +124,10 @@ end
     # (projected onto the Poincaré section), so we need to project ζ₀ as well
     _ζ₀ = prob_sh isa PoincareShooting ? R(prob_sh.section, ζ₀, 1) : ζ₀
     _dot_prods = (LA.dot(_ζ₀, ζ1), LA.dot(_ζ₀, ζ2))
-    verbose && println("├─ scalar products with ζ₀ are  ", _dot_prods)
+    verbose && println("├─ dot products of eigenvectors with F(γ) are  ", _dot_prods)
     ind0 = argmax(x -> abs(abs(x) - 1), _dot_prods)
     ζ = ind0 == 1 ? ζ1 : ζ2
-    verbose && println("├─ scalar product dot(ζ₀, ζ) is ", LA.dot(_ζ₀, ζ))
+    verbose && println("├─ dot(ζ₀, ζ) is ", LA.dot(_ζ₀, ζ))
     # compute the full eigenvector
     ζ_a = floquetsolver(Val(:ExtractEigenVector), pbwrap, saved_solution(bifpt.x), setparam(br, bifpt.param), ζ)
     ζs = reduce(vcat, ζ_a)
@@ -205,7 +205,7 @@ function branch_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
                             prm::Val{prm_type} = Val(false),
                             detailed::Val{detailed_type} = Val(true),
                             kwargs_nf...) where {𝒯eigvec, prm_type, detailed_type}
-    @debug "BP-PO normal form for Collocation: use prm by default"
+    @debug "BP-PO normal form for Collocation"
     # first, get the bifurcation point parameters
     verbose && println("━"^53*"\n──▶ Branch point normal form computation")
     bifpt = br.specialpoint[ind_bif]
@@ -222,8 +222,7 @@ function branch_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
         return branch_normal_form_iooss(pbwrap, bp0; detailed, verbose, nev, kwargs_nf...)
     end 
     # method based on Poincaré Return Map (PRM), newton parameter
-    optn = get_newton_options(br)
-    return branch_normal_form_prm(pbwrap, bp0, optn; verbose, nev, kwargs_nf...)
+    return branch_normal_form_prm(pbwrap, bp0, get_newton_options(br); verbose, nev, kwargs_nf...)
 end
 
 @views function _get_spectral_basis_iooss_bp(pbwrap::PeriodicOrbitFunctionalColl, bp0::BranchPoint)
@@ -250,7 +249,7 @@ end
     nj = size(J, 1)
     J[end, begin:end-1] .= Fu₀
     J[:, end] .= _rand(nj)
-    J[end,end] = 0
+    J[end, end] = 0
     rhs = zeros(𝒯, nj); rhs[end] = 1
 
     q = J  \ rhs
@@ -262,38 +261,39 @@ end
     
     # the matrix L₀ = 0
     Jbd = similar(J, nj+1, nj+1) # carefull for sparse matrices
-    Jbd[1:nj,1:nj] .= J
-    Jbd[1:nj-1,end] .= Fu₀# ∂(coll, vcat(Fu₀,period), pars)[begin:end-1]
-    Jbd[end,1:nj-1] .= _rand(nj-1)
-    Jbd[end-1:end,end-1:end] .= 0
-    rhs = zeros(𝒯, nj+1, 2); rhs[end-1:end,end-1:end] .= LA.I(2)
+    Jbd[1:nj, 1:nj] .= J
+    Jbd[1:nj-1, end] .= Fu₀
+    Jbd[end, 1:nj-1] .= _rand(nj-1)
+    Jbd[end-1:end, end-1:end] .= 0
+    rhs = zeros(𝒯, nj+1, 2); rhs[end-1:end, end-1:end] .= LA.I(2)
     sols   = Jbd  \ rhs
     sols_t = Jbd' \ rhs
 
-    q₀ = sols[1:nj-1,1]
-    q₁ = sols[1:nj-1,2]
-    p₀ = sols_t[1:nj-1,1]
-    p₁ = sols_t[1:nj-1,2]
+    q₀ = sols[1:nj-1, 1]
+    q₁ = sols[1:nj-1, 2]
+    p₀ = sols_t[1:nj-1, 1]
+    p₁ = sols_t[1:nj-1, 2]
 
-    Jbd[1:nj-1,end] .= q₀# ∂(coll, vcat(Fu₀,period), pars)[begin:end-1]
-    Jbd[end,1:nj-1] .= p₀
+    Jbd[1:nj-1, end] .= q₀
+    Jbd[end, 1:nj-1] .= p₀
 
     sols   = Jbd  \ rhs
-    q₀ = sols[1:nj-1,1]
-    q₁ = sols[1:nj-1,2]
+    q₀ = sols[1:nj-1, 1]
+    q₁ = sols[1:nj-1, 2]
 
     sols_t = Jbd' \ rhs
-    p₀ = sols_t[1:nj-1,1]
-    p₁ = sols_t[1:nj-1,2]
+    p₀ = sols_t[1:nj-1, 1]
+    p₁ = sols_t[1:nj-1, 2]
 
-    J0 = J[begin:end-1,begin:end-1]
+    J0 = J[begin:end-1, begin:end-1]
 
     _ps = (LA.dot(q₀, Fu₀), LA.dot(q₁, Fu₀))
     ind = argmin(abs, _ps)
     # v₁ = q₁#ind==1 ? q₀ : q₁
-    v₁ = q₁ ./ norminf(q₁)
     v₀ = q₀ ./ norminf(q₀)
-    @debug "" ind _ps J0 * v₁|>norminf J0*v₀|>norminf
+    v₁ = q₁ ./ norminf(q₁)
+    @debug "PO-Collocation-kernel" ind _ps J0*v₁|>norminf J0*v₀|>norminf
+    @debug "--> Jordan block" [LA.dot(y, J0*x) for x in (v₀, v₁), y in (v₀, v₁)]
     return (;v₁, v₀, coll, period, p₀, p₁, u₀ₛ, Fu₀ₛ, Fu₀, J0)
 end
 
@@ -373,10 +373,10 @@ end
     return out
 end
 
-@views function _iooss_solve_bvp(J0, T, v, u0dot, p0, p1, rhs)
+@views function _iooss_solve_bvp(J0, T, v, u0dot, p0, p1, rhs) # TODO: use specific bls
     n = size(J0, 1)
     𝒯 = eltype(J0)
-    M = zeros(𝒯, n + 2, n + 2)
+    M = similar(J0, n + 2, n + 2)
     M[1:n, 1:n] .= J0
     M[1:n, n+1] .= v
     M[1:n, n+2] .= u0dot
@@ -387,7 +387,7 @@ end
     return sol[1:n]
 end
 
-function branch_normal_form_iooss(pbwrap::PeriodicOrbitFunctionalColl,
+@views function branch_normal_form_iooss(pbwrap::PeriodicOrbitFunctionalColl,
                                     bp0::BranchPoint;
                                     nev::Int = 3,
                                     δ = getdelta(pbwrap),
@@ -527,7 +527,7 @@ function branch_normal_form_iooss(pbwrap::PeriodicOrbitFunctionalColl,
     if max(abs(c01), abs(c11)) > 1e-10
         if abs(c01) < tol_fold
             if 100abs(c2) < abs(c3)
-                type_pf = real(c11) * real(c3) < 0 ? :SuperCritical : :SubCritical
+                type_pf = real(c3) < 0 ? :SuperCritical : :SubCritical
                 bp0 = @set bp0.type = type_pf
                 return PitchforkPO(bp0.x0, period, (v₀, v₁), (p₀, p₁), bp0, coll, false)
             end
