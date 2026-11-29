@@ -7,6 +7,11 @@ _d2F_vector_field(coll::Collocation, x, p, dx1, dx2) = d2F(coll.prob_vf, x, p, d
 
 @inline _set_poincare_constraint!(x::AbstractVector, val) = (x[end] = val; x)
 @inline _set_poincare_constraint!(x::BorderedArray, val) = (x.p = val; x)
+
+@inline function _poincare_scalartype(sh, x, x₁, par)
+    return promote_type(VI.scalartype(x), VI.scalartype(x₁), typeof(_get(par, getlens(sh))))
+end
+
 """
 $(TYPEDEF)
 
@@ -133,10 +138,48 @@ function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh },
     end
     return out
 end
-        end
-        out[end] = Π.Σ(_evolve_flow_prm(Π, xm[:, M], par, tₘ * T⁰)[1].u, T⁰)
+
+function poincaré_jvp(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh},
+                      x::BorderedArray, par, dx::BorderedArray, x₁)
+    sh = get_discretization(Π.probpo)
+    M = get_mesh_size(Π)
+    T⁰ = getperiod(sh, Π.po)
+    tₘ = _extract_period(x)
+    dt = _extract_period(dx)
+
+    xm = get_time_slices(Π, x)
+    dxm = get_time_slices(Π, dx)
+
+    𝒯 = promote_type(_poincare_scalartype(sh, x, x₁, par), VI.scalartype(dx))
+    out = VI.zerovector(dx, 𝒯)
+    outm = get_time_slices(Π, out)
+
+    if M == 0
+        u = _evolve_flow_prm(Π, x₁, par, tₘ * T⁰).u
+        du = _vector_field_prm(sh, u, par) .* (dt * T⁰)
+        _set_poincare_constraint!(out, Π.Σ(u, T⁰, du, zero(T⁰)))
+        return out
     end
-    out
+
+    if ~isparallel(sh)
+        # derivative of φ(x₁, ds₁T⁰) - x₂ is -dx₂ (x₁ is fixed)
+        tmp = _copy(_getindex(dxm, 1))
+        VI.scale!(tmp, -1)
+        _copyto_slice!(_getindex(outm, 1), tmp)
+
+        for ii in 1:M-1
+            tmp = jvp(sh.flow, _getindex(xm, ii), par, _getindex(dxm, ii), sh.ds[ii] * T⁰)
+            _copyto_slice!(_getindex(outm, ii+1), tmp.du .- _getindex(dxm, ii+1))
+        end
+
+        # derivative of Σ(φ(x_M, tₘT⁰), T⁰)
+        tmp = jvp(sh.flow, _getindex(xm, M), par, _getindex(dxm, M), tₘ * T⁰)
+        du_end = tmp.du .+ _vector_field_prm(sh, tmp.u, par) .* (dt * T⁰)
+        _set_poincare_constraint!(out, Π.Σ(tmp.u, T⁰, du_end, zero(T⁰)))
+    else
+        error("Not implemented yet. Try to use an AbstractVector instead")
+    end
+    return out
 end
 
 """
@@ -150,20 +193,24 @@ function _solve(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, xₛ, par)
     sh = get_discretization(Π.probpo)
     M = get_mesh_size(sh)
 
+    mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
+
     if Π.po isa AbstractVector
         N = div(length(Π.po) - 1, M)
         # we construct the initial guess
         x₀ = Π.po[N+1:end] # careful! Don't use views otherwise Π.po is overwritten
         x₀[end] = sh.ds[end]
-    elseif Π.po isa BorderedArray
+        probΠ = BifurcationProblem(mapΠ, x₀, par)
+    elseif Π.po isa BorderedArray || Π.jacobian isa MatrixFree
         po_m = get_time_slices(sh, Π.po)
-        x₀ = BorderedArray([_copy(_getindex(po_m, ii)) for ii in 2:M], sh.ds[end])
+        x₀ = BorderedArray([_copy(_getindex(po_m, ii)) for ii in 2:M], sh.ds[end]) # TODO: we dont respect the type passed in po.u
+        @assert typeof(x₀) == typeof(Π.po)
+        JΠ = (x, p) -> dx -> poincaré_jvp(Π, x, p, dx, xₛ)
+        probΠ = BifurcationProblem(mapΠ, x₀, par; J = JΠ)
     else
         error("The case of a general AbstractArray for the state space is not handled yet.")
     end
 
-    mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
-    probΠ = BifurcationProblem(mapΠ, x₀, par)
     solΠ = solve(probΠ, Newton(), Π.options)
     ~solΠ.converged && @error "Newton failed!! We did not succeed in computing the Poincaré return map."
     return solΠ.u
@@ -190,12 +237,15 @@ function _extend(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, solΠ, par, x
         # xᵣ = _evolve_flow_prm(sh, xs, par, tₘ * T⁰).u
         xᵣ = _evolve_flow_prm(Π, xₛ, par, tₘ * T⁰).u
     elseif ~isparallel(sh)
-        xᵣ = _evolve_flow_prm(Π, get_time_slices(Π, solΠ)[:, end], par, tₘ * T⁰).u
+        xᵣ = _evolve_flow_prm(Π, _last_poincare_slice(Π, solΠ), par, tₘ * T⁰).u
     else
-        xᵣ = _evolve_flow_prm(Π, get_time_slices(Π, solΠ)[:, end], par, tₘ * T⁰)[1].u
+        xᵣ = _evolve_flow_prm(Π, _last_poincare_slice(Π, solΠ), par, tₘ * T⁰)[1].u
     end
     return (u = xᵣ, t = tᵣ)
 end
+
+_last_poincare_slice(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x::BorderedArray) = _getindex(get_time_slices(Π, x), get_mesh_size(Π))
+_last_poincare_slice(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x::AbstractVector) = _getindex(get_time_slices(Π, x), get_mesh_size(Π))
 
 """
 $(TYPEDSIGNATURES)
@@ -426,6 +476,19 @@ function d1F(Π::PoincaréMap, x, pars, h)
     ∂th = - VI.inner(normal, y) / VI.inner(normal, Fx)
     out = @. y + ∂th * Fx
     return (u = out, t = ∂th)
+end
+
+function d1F_adjoint(Π::PoincaréMap, x, pars, w, σ = zero(VI.scalartype(w)))
+    disc = get_discretization(Π.probpo)
+    normal = Π.Σ.normal
+
+    Πx, tΣ = Π(x, pars)
+    Fx = _vector_field_prm(disc, Πx, pars)
+
+    α = VI.inner(normal, Fx)
+    ŵ = VI.add(w, normal, -(VI.inner(w, Fx) + σ) / α)
+
+    return vjp(get_discretization(Π.probpo).flow, x, pars, ŵ, tΣ).du
 end
 
 """
