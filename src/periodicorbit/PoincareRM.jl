@@ -271,7 +271,7 @@ function _evolve_flow_jacobian_coll(Π::PoincaréMap{ <: PeriodicOrbitFunctional
     N, m, Ntst = size(coll)
     nJ = N * n_mesh_pts(m, Ntst)
     𝒯 = promote_type(VI.scalartype(u), typeof(T))
-    A = zeros(𝒯, nJ + 1, nJ + 1)
+    A = zeros(𝒯, nJ + 1, nJ + 1) #TODO: super bad but that's a starter
     po_analytical_jacobian!(A, coll, vcat(u, T), par; _compute_borders = Val(false))
     J =  @views A[1:nJ, 1:nJ]
     # replace the periodicity condition by the initial condition x - u₁
@@ -354,7 +354,7 @@ function _R01_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl},
     return dU[nJ-N+1:nJ]
 end
 
-function _R11_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl}, x, pars, dx, T, lens, p₀)
+function _R11_evolve_flow_prm(Π::PoincaréMap{ <: PeriodicOrbitFunctionalColl}, x, pars, dx, T, lens, p₀) # can we do better?
     δ = getdelta(get_discretization(Π.probpo))
     yp = _evolve_flow_prm(Π, Val(:SerialdFlow), x, set(pars, lens, p₀ + δ), dx, T).du
     ym = _evolve_flow_prm(Π, Val(:SerialdFlow), x, set(pars, lens, p₀ - δ), dx, T).du
@@ -480,7 +480,7 @@ $(TYPEDSIGNATURES)
 
 Compute the monodromy matrix of the Poincaré Return Map. It returns a dense matrix `Matrix{𝒯p}` where `𝒯p` is the promotion of the type `𝒯` of `x` with the type of the parameter value.
 """
-function jacobian(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯}
+function jacobian(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯} # TODO: used for what? what about matrix-free?
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
 

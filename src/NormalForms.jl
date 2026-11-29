@@ -1402,8 +1402,8 @@ function period_doubling_normal_form(prob::AbstractBifurcationProblem,
     ζ = pt.ζ |> real
     ζ★ = pt.ζ★ |> real
 
-    abs(LA.dot(ζ, ζ)  - 1) > 1e-5 && @warn "eigenvector for multiplier -1 not normalized, dot = $(LA.dot(ζ, ζ))"
-    abs(LA.dot(ζ★, ζ) - 1) > 1e-5 && @warn "adjoint eigenvector for multiplier -1 not normalized, dot = $(LA.dot(ζ★, ζ))"
+    abs(LA.dot(ζ, ζ)  - 1) > 1e-5 && @warn "[PD-NF] eigenvector for multiplier -1 not normalized, dot = $(LA.dot(ζ, ζ))"
+    abs(LA.dot(ζ★, ζ) - 1) > 1e-5 && @warn "[PD-NF] adjoint eigenvector for multiplier -1 not normalized, dot = $(LA.dot(ζ★, ζ))"
 
     # jacobian at the bifurcation point
     J = jacobian(prob, x0, parbif)
@@ -1892,7 +1892,34 @@ function R2_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ0, ζ
     verbose && println("──▶ Normal form:  x → -x + y,  y → -y + c⋅x³ + d⋅x²⋅y")
     verbose && println("──▶ c = ", c)
     verbose && println("──▶ d = ", d)
-    return R2(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; c = 4c, d = -2d - 6c), type = :R2)
+    return R2(; x0, params = parbif, lens = getlens(prob), ζ = (ζ0, ζ1), ζ★ = (ζ★0, ζ★1), nf = (; C = 4c, D = -2d - 6c, c, d), type = :R2)
+end
+
+"""
+[Internal] Local bifurcation structures near
+a strong 1:2 resonance of a map.
+
+Map coefficients: c, d
+Normal form flow coefficients: C = 4c, D = -2d - 6c
+
+Reference:
+Govaerts et al. (2007), Section 3.1.5. doi:10.1137/060653858
+"""
+function _r2_classification(c, d; tol = 1e-8)
+    C = 4c
+    D = -2d - 6c
+    hasPO2 = abs(C) > tol
+    hasNS2 = C < -tol
+    branches = Symbol[:PD1, :NS1]
+    hasPO2 && push!(branches, :PO2)
+    hasNS2 && push!(branches, :NS2)
+    boundaries = (;
+        C0 = abs(C) <= tol,
+        D0 = abs(D) <= tol
+    )
+    return (;
+        hasPO2, hasNS2, branches = Tuple(branches), boundaries, degenerate = any(values(boundaries))
+    )
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -1950,6 +1977,34 @@ function R3_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ�
     verbose && println("──▶ c = ", c)
     return R3(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; b, c), type = :R3)
 end
+
+"""
+[Internal] Local structures near a strong 1:3 resonance
+of a map with normal form
+
+    z -> λ*z + b*conj(z)^2 + c*z*abs(z)^2
+
+References:
+- Kuznetsov and Meijer (2005), Section 4.6,
+  Eqs. (4.13)-(4.15), doi:10.1137/030601508.
+- Govaerts et al. (2007), Section 3.1.6,
+  Eqs. (3.8)-(3.10), doi:10.1137/060653858.
+"""
+function _r3_classification(b, c::𝒯; tol = convert(𝒯, 1e-8)) where 𝒯
+    λ = cis(2π / 3)
+    C1 = 3 * (conj(λ) * c - abs2(b))
+    boundaries = (;
+        B0 = abs(b) <= tol,
+        C10 = abs(real(C1)) <= tol
+    )
+    hasPO3 = !boundaries.B0
+    branches = Symbol[:NS1]
+    if hasPO3
+        push!(branches, :PO3, :NeutralSaddle3)
+    end
+    return (; C1, hasPO3, hasNeutralSaddle3 = hasPO3, hasNS3 = false, hasLPC3 = false, stableInvariantCurve = real(C1) < -tol, branches = Tuple(branches), boundaries, degenerate = any(values(boundaries))
+    )
+end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 $(TYPEDSIGNATURES)
@@ -2002,6 +2057,42 @@ function R4_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ�
     verbose && println("──▶ c = ", c)
     verbose && println("──▶ d = ", d)
     return R4(; x0, params = parbif, lens = getlens(prob), ζ, ζ★, nf = (; c, d), type = :R4)
+end
+
+"""
+[Internal] Local bifurcation structures emanating from
+a strong 1:4 resonance of a map:
+z → (i + β)z + c z²conj(z) +d conj(z)³
+A0 = -im * c / abs(d) = a + im*b
+See Numerical Methods for Two-Parameter Local Bifurcation Analysis of Maps. 0.1137/060653858
+"""
+function _r4_classification(a, b; tol = 1e-8)
+    Δ = a^2 + b^2 - 1
+    # Saddle-node of period-4 cycles
+    hasSNPO4 = Δ > tol
+    # Neimark-Sacker of period-4 cycles
+    D = abs(a) < 1 ? abs(b) * sqrt(1 - a^2) - 1 - a^2 : -Inf
+    hasNS4 = D > tol
+    branches = Symbol[]
+    if hasSNPO4
+        push!(branches, :FoldPO4₁, :FoldPO4₂ )
+    end
+    if hasNS4
+        push!(branches, :NS4)
+    end
+    # Number of neutral saddles of period-4 cycles
+    nNeutralSaddle4 = 0
+    if abs(a) < 1 - tol
+        for σ in (-1, 1)
+            detJ = σ * b * sqrt(1 - a^2) - 1 - a^2
+            nNeutralSaddle4 += detJ < -tol
+        end
+    end
+
+    # Boundaries of the generic scenarios
+    degenerate = abs(Δ) <= tol || abs(abs(a) - 1) <= tol || abs(D) <= tol
+
+    return (; Δ, D, hasSNPO4, hasNS4, nSNPO4 = hasSNPO4 ? 2 : 0, nNeutralSaddle4, branches = Tuple(branches), degenerate)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """

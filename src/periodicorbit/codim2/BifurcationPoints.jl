@@ -110,13 +110,12 @@ function Base.show(io::IO, bp::R2PO)
             println(io, "├       y ─▶ μ₁⋅x + (-1+μ₂)⋅y + c⋅x³ + d⋅x²⋅y")
             println(io, "├─── c = ", bp.nf.c)
             println(io, "├─── d = ", bp.nf.d)
+            println(io, "├─── C = ", bp.nf.C)
+            println(io, "├─── D = ", bp.nf.D)
             println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
             println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
-            if real(bp.nf.c) < 0
-                printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
-            else
-                printstyled(io, "├─── NS curve on one side.\n", bold = true, color=:blue)
-            end
+            scenario = _r2_classification(real(bp.nf.c), real(bp.nf.d))
+            printstyled(io, "├─── R2 branches: ", scenario.branches, "\n", bold = true, color=:blue)
         else
             println(io, "├─ Normal form (Iooss):")
             println(io, "├       ∂ξ₁ = ξ₂")
@@ -154,7 +153,20 @@ function Base.show(io::IO, bp::R3PO)
         println(io, "├─── θ2 = ", coefi)
         println(io, "├─── detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂,  (θ₁, θ₂) = ", bp.nf.θ)
         println(io, "├─── radial r = r₁⋅δp₁ + r₂⋅δp₂,  (r₁, r₂) = ", bp.nf.r)
-        printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
+        scenario = _r3_classification(real(bp.nf.b), real(bp.nf.c))
+        printstyled(io, "├─ Local bifurcation structures:\n", bold = true, color = :blue)
+        println(io, "├─── NS1: Neimark-Sacker on both sides")
+        if scenario.hasPO3
+            println(io, "├─── PO3: saddle cycles of period 3T")
+        end
+        if scenario.hasNeutralSaddle3
+            println(io, "├─── NeutralSaddle3: two half-branches")
+        end
+        if scenario.degenerate
+            printstyled(io, "├─── Warning: near a degenerate R3\n", color = :yellow, bold = true)
+        else
+            println(io, "├─── Invariant curve: ", scenario.stableInvariantCurve ? "attracting on the centre manifold" : "repelling on the centre manifold")
+        end
     end
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end
@@ -163,19 +175,27 @@ function Base.show(io::IO, bp::R4PO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    printstyled(io, "R4", color=:cyan, bold = true)
+    printstyled(io, "R4"; color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
+    A = -im * bp.nf.c / abs(bp.nf.d)
     if ~isnothing(bp.nf) && bp.prm
         println(io, "├─ Normal form (Poincaré return map):")
         println(io, "├       z ─▶ i⋅z + c⋅z⋅|z|² + d⋅z̄³")
         println(io, "├─── c = ", bp.nf.c)
         println(io, "├─── d = ", bp.nf.d)
-        println(io, "├─── A  = -i⋅c/|d| = ", -im * bp.nf.c / abs(bp.nf.d))
+        println(io, "├─── A  = -i⋅c/|d| = ", A)
         println(io, "├─── detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂,  (θ₁, θ₂) = ", bp.nf.θ)
         println(io, "├─── radial r = r₁⋅δp₁ + r₂⋅δp₂,  (r₁, r₂) = ", bp.nf.r)
     end
+    scenario = _r4_classification(real(A), imag(A))
+    for branch in scenario.branches
+        printstyled(io, "├─ branch of ", branch, "\n", color=:cyan, bold = true)
+    end
+    isempty(scenario.branches) && printstyled(io, "├─ No SN-PO4 or NS4 branches\n"; color=:cyan, bold = true)
+    printstyled(io, "├─ Neutral saddles: ", scenario.nNeutralSaddle4, "\n"; color=:cyan, bold = true)
+    scenario.degenerate && printstyled(io, "├─ Warning: near a scenario boundary\n"; color=:cyan, bold = true)
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end
 
