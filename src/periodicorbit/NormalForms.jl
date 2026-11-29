@@ -167,7 +167,7 @@ function branch_point_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting
     period = getperiod(sh, bp0.x0, pars)
     # compute the Poincaré return map, the section is on the first time slice
     Π = PoincareMap(pbwrap, bp0.x0, pars, optn)
-    xₛ = get_time_slices(sh, Π.po)[:, 1]
+    xₛ =  _copy(get_time_slice(sh, Π.po, 1))
 
     _nrm = norm(Π(xₛ, pars).u .- xₛ, Inf)
     _nrm > 1e-12 && @warn  "[BP normal form PRM], residual = $_nrm"
@@ -670,8 +670,8 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shoot
     ev₋₁★ = F★.vectors[:, ind₋₁]
 
     # normalize eigenvectors
-    ev₋₁ ./= sqrt(LA.dot(ev₋₁, ev₋₁))
-    ev₋₁★ ./= LA.dot(ev₋₁, ev₋₁★)
+    ev₋₁ ./= sqrt(VI.inner(ev₋₁, ev₋₁))
+    ev₋₁★ ./= VI.inner(ev₋₁, ev₋₁★)
 
     # careful: we used jacobian for dΠ, so let's use the same here and not finite_differences.
     probΠ = BifurcationProblem(
@@ -688,7 +688,7 @@ function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shoot
     # normal form computation
     pd = period_doubling_normal_form(probΠ, pd1, optn.linsolver; verbose)
     ζ★ = nothing
-    return PeriodDoublingPO(pd0.x0, period, real.(ζs), ζ★, pd, sh, true)
+    return PeriodDoublingPO(pd0.x0, period, real(ζs), ζ★, pd, sh, true)
 end
 
 function period_doubling_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
@@ -1541,8 +1541,8 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
     evp = Fp.vectors[:, indp]
 
     # normalize eigenvectors
-    ev ./= sqrt(LA.dot(ev, ev))
-    evp ./= LA.dot(evp, ev)
+    ev ./= sqrt(VI.inner(ev, ev))
+    evp ./= VI.inner(evp, ev)
 
     probΠ = BifurcationProblem(
             (x,p) -> Π(x,p).u,
@@ -1555,9 +1555,8 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
 
     ns1 = NeimarkSacker(xₛ, nothing, ns0.p, ns0.ω, pars, lens, ev, evp, nothing, :none)
     # normal form computation
-    ns = neimark_sacker_normal_form(probΠ, ns1, DefaultLS(); verbose)
-
-    return NeimarkSackerPO(ns0.x0, period, ns0.p, ns0.ω, real.(ζs), nothing, ns, sh, true)
+    ns = neimark_sacker_normal_form(probΠ, ns1, optn.linsolver; verbose)
+    return NeimarkSackerPO(ns0.x0, period, ns0.p, ns0.ω, real(ζs), nothing, ns, sh, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
