@@ -3,6 +3,30 @@ BifurcationKit.jl, Changelog
 
 All notable changes to this project will be documented in this file (hopefully). No performance improvements will be notified but mainly the addition of new methods, the modifications of internal structs, etc.
 
+## [0.9.1]
+
+### Breaking changes
+- Fold continuation of periodic orbits: the `R1` (cusp) test-event is now computed with the correct scalar product for both collocation and shooting
+- `zerovector` and `continuation_potrap` are no longer exported
+
+### Added
+- add `get_periodic_orbit(iter, state)` and `getperiod(iter, state)` to recover the periodic orbit and its period at the current continuation state (including minimally augmented problems); `get_periodic_orbit(br, ind)` now restores the problem state before returning the orbit
+- add `geteigensolver` for `ContIterable`, `ContResult` and `Branch`, and the `get_newton_options` / `get_formulation` / `get_solx` / `get_solp` result accessors
+- add the `R40` / `R50` derivatives of `F` with respect to `x` (fourth and fifth order) to `Jet` / `BifurcationProblem`, with `AutoDiff()` and `FiniteDifferences()` methods; they default to `AutoDiff()`
+- add the optional deflation (`use_deflation = true` by default) to the small-`n` collocation Floquet solver (`FloquetColl`)
+- add Makie plotting methods with docstrings: `plot`/`plot!` of branches, `BifDiagNode` diagrams, eigenvalue diagrams and space-time heatmaps of periodic orbits
+
+### Fixed
+- fix the `R1` cusp test for collocation and shooting Fold events of periodic orbits (see breaking changes)
+- fix the codim 2 bordered solver setup and event labels, and add a dedicated Fold codim 2 event for collocation periodic orbits
+- use `residual!` and `R01!` in continuation correctors to reduce allocations
+- remove the collocation-specific `FoldEig`/`HopfEig` overloads for matrix-based MA problems (they referenced the undefined `_eig_floquet_col`)
+
+### Internal
+- remove the `BandedMatrices` dependency
+- replace the lazy MA jacobian `NamedTuple`s with `MAJacobian(x, params, prob)`; MA linear solvers are now typed on `MAJacobian` and read `.prob` instead of `.pbma`/`.nspb`/`.fldpb` (the redundant NS `hopfpb` field is dropped)
+- refactor codim 2 event detection and (periodic orbit) normal forms, the bifurcation diagram, and add the `_build_ma_problem` helper; unify the Shooting residual/JVP for vectors and `BorderedArray`; use `getparams(iter, state)` for the current parameters and accessors instead of direct field accesses
+
 ## [0.9.0]
 
 ### Breaking changes 

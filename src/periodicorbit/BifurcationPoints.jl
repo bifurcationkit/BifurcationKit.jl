@@ -1,7 +1,6 @@
 abstract type AbstractBifurcationPointOfPO <: AbstractBifurcationPoint end
 abstract type AbstractSimpleBifurcationPointPO <: AbstractBifurcationPointOfPO end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# types for bifurcation point with 1d kernel for the jacobian
 for op in (:BranchPointPO, :PeriodDoublingPO, :PitchforkPO, :TranscriticalPO, :FoldPO)
     @eval begin
         """

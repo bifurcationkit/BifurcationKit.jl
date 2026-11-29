@@ -841,16 +841,13 @@ function bautin_normal_form(𝐏𝐛::HopfMAProblem,
     ~cv && @debug "[Bautin H21] Bordered linear solver for J did not converge. it = $it"
 
     # 4-th order coefficient
-    d4F(x0, dx1, dx2, dx3, dx4) = (d3F(prob_vf, x0 .+ ϵ .* dx4, parbif, dx1, dx2, dx3) .-
-                                   d3F(prob_vf, x0 .- ϵ .* dx4, parbif, dx1, dx2, dx3)) ./(2ϵ)
-
-    # implement 4th order differential with finite differences
+    # implement 4th order differential with R40
     function D(x0, dx1, dx2, dx3, dx4)
         dx4r = real.(dx4); dx4i = imag.(dx4);
         # C(dx, dx4r) + i * C(dx, dx4i)
-        trilin_r = TrilinearMap((_dx1, _dx2, _dx3) -> d4F(x0, _dx1, _dx2, _dx3, dx4r) )
+        trilin_r = TrilinearMap((_dx1, _dx2, _dx3) -> R40(prob_vf, x0, parbif, _dx1, _dx2, _dx3, dx4r) )
         out1 = trilin_r(dx1, dx2, dx3)
-        trilin_i = TrilinearMap((_dx1, _dx2, _dx3) -> d4F(x0, _dx1, _dx2, _dx3, dx4i) )
+        trilin_i = TrilinearMap((_dx1, _dx2, _dx3) -> R40(prob_vf, x0, parbif, _dx1, _dx2, _dx3, dx4i) )
         out2 = trilin_i(dx1, dx2, dx3)
         return out1 .+ im .* out2
     end
