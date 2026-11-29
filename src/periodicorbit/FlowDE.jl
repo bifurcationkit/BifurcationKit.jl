@@ -79,7 +79,7 @@ _apply_vector_field(prob::EnsembleProblem, o, x, p) = _apply_vector_field(prob.p
 @inline _isinplace(pb::EnsembleProblem) = isinplace_sciml(pb.prob)
 
 function _flow(x, pars, tm, pb::ODEProblem, alg; kwargs...)
-    _prob = SciMLBase.remake(pb; u0 = _recast_u0(pb, x), tspan = (zero(tm), tm), p = pars)
+    _prob = SciMLBase.remake(pb; u0 = x, tspan = (zero(tm), tm), p = pars)
     sol = SciMLBase.solve(_prob, alg; save_everystep = false, kwargs...)
     return (t = sol.t[end], u = sol.u[end])
 end

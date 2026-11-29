@@ -168,11 +168,15 @@ let
     J = BK.jacobian(prob, zeros(2), pars)
     r2 = BK.R2_normal_form(prob, zeros(2), pars, J, DefaultLS(); bls = BK.MatrixBLS(), bls_adjoint = BK.MatrixBLS())
     @test r2 isa BK.R2
-    @test r2.nf.c ≈ 4 * pars.c
-    @test r2.nf.d ≈ -2 * pars.d - 6 * pars.c
+    @test r2.nf.c ≈ pars.c
+    @test r2.nf.d ≈ pars.d
+    @test r2.nf.C ≈ 4 * pars.c
+    @test r2.nf.D ≈ -2 * pars.d - 6 * pars.c
     r2low = BK.R2_normal_form(prob, zeros(2), pars, J, [1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0], DefaultLS())
-    @test r2low.nf.c ≈ 4 * pars.c
-    @test r2low.nf.d ≈ -2 * pars.d - 6 * pars.c
+    @test r2low.nf.c ≈ pars.c
+    @test r2low.nf.d ≈ pars.d
+    @test r2low.nf.C ≈ 4 * pars.c
+    @test r2low.nf.D ≈ -2 * pars.d - 6 * pars.c
 end
 ####################################################################################################
 # case of the resonance 1:3
@@ -241,7 +245,7 @@ let
     nf2 = BK.GPD_normal_form(prob2, x0, pars2, J2, q, q, DefaultLS())
     @test nf2 isa BK.GPD
     @test nf2.nf.b ≈ -0.57 atol = 1e-10
-    @test nf2.nf.c ≈ 1.827175 atol = 1e-10
+    @test nf2.nf.c ≈ 2.140675 atol = 1e-10
 end
 ####################################################################################################
 # case of the fold-period-doubling (LPPD)

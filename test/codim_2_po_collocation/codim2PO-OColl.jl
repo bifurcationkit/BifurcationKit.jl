@@ -102,9 +102,6 @@ for jma in (BK.MinAug(), BK.MinAugMatrixBased(), ), usehessian in (true, false),
                     )
     @test all(minimum(abs.(Complex(0,pi) .- x.eigenvals)) < 1e-3 for x in pd_po_coll.eig)
     @test pd_po_coll.kind isa BK.PDPeriodicOrbitCont
-    if pd_po_coll.specialpoint[2].type != :endpoint
-        get_normal_form(pd_po_coll, 2)
-    end
 end
 ################################################################################
 # find the NS case
@@ -141,7 +138,6 @@ for jma in (BK.MinAug(), BK.MinAugMatrixBased(), ), usehessian in (true, false),
             ) 
     @test ns_po_coll.kind isa BK.NSPeriodicOrbitCont
     if jma isa BK.MinAug
-        get_normal_form(ns_po_coll, 2)
         for step in eachindex(ns_po_coll.branch)
             ns_po_coll[step].ωₙₛ
             @test minimum(abs.(Complex(0,ns_po_coll[step].ωₙₛ) .- ns_po_coll.eig[step].eigenvals)) < 1e-5

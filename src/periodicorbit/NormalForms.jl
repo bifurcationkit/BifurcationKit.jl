@@ -252,12 +252,13 @@ end
     J[end, end] = 0
     rhs = zeros(𝒯, nj); rhs[end] = 1
 
-    q = J  \ rhs
-    p = J' \ rhs
-
-    # doing this again makes p[end] ≈ 0
-    J[end, begin:end-1] .= q[begin:end-1]
-    J[begin:end-1, end] .= p[begin:end-1]
+    for _ in 1:2
+        q = J  \ rhs
+        p = J' \ rhs
+        # doing this again makes p[end] ≈ 0
+        J[end, begin:end-1] .= q[begin:end-1]
+        J[begin:end-1, end] .= p[begin:end-1]
+    end
     
     # the matrix L₀ = 0
     Jbd = similar(J, nj+1, nj+1) # carefull for sparse matrices
@@ -382,6 +383,7 @@ end
     M[1:n, n+2] .= u0dot
     M[n+1, 1:n] .= p0
     M[n+2, 1:n] .= p1
+    M[n+1:n+2, n+1:n+2] .= 0
     b = vcat(T .* rhs, zero(𝒯), zero(𝒯))
     sol = M \ b
     return sol[1:n]

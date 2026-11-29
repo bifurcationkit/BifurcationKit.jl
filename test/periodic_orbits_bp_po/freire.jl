@@ -155,7 +155,7 @@ begin
         @test bppo.nf.type == :SubCritical
         # the coefficients are mesh independent (uniform/adapted) and
         # converge with Ntst
-        @test abs(bppo.nf.nf.c01) < 1e-5
+        @test abs(bppo.nf.nf.c01) ≈ 0 atol = 1e-5
         @test bppo.nf.nf.c11 ≈ 23.9628 rtol = 3e-2
         @test bppo.nf.nf.c3  ≈ 40.54   rtol = 3e-2
         @test bppo.nf.nf.a01 ≈ 6.0637  rtol = 3e-2

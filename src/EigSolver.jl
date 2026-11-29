@@ -22,6 +22,7 @@ end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @inline __to_array_for_eig(x) = Array(x)
 @inline __to_array_for_eig(x::Array) = x
+@inline __to_array_for_eig(x::ShiftedOperator) = __to_array_for_eig(getmatrix(x))
 """
 $(TYPEDEF)
 
