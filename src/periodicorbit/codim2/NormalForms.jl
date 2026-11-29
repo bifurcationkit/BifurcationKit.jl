@@ -111,6 +111,29 @@ function _ns_freq_from_eigen(dΠ)
     i = inds[argmin(abs.(abs.(λs[inds]) .- 1))]
     return abs(angle(λs[i]))
 end
+
+"""
+$(TYPEDSIGNATURES)
+
+[Internal] Frequency of the Neimark-Sacker pair already tracked by the continuation,
+stored in the special point when it lies on a curve of NS points.
+"""
+_get_stored_ns_frequency(::Any) = nothing
+_get_stored_ns_frequency(sol::MASolutionFreq) = abs(get_frequency(sol))
+
+"""
+$(TYPEDSIGNATURES)
+
+[Internal] Frequency of the eigenvalue responsible for the detection of the special
+point. The branch stores Floquet exponents, hence the frequency is `abs(imag(λ))`.
+"""
+function _get_event_ns_frequency(br, bifpt)
+    (isnothing(br.eig) || bifpt.ind_ev < 1 || bifpt.idx < 1 || bifpt.idx > length(br.eig)) && return nothing
+    λ = br.eig[bifpt.idx].eigenvals[bifpt.ind_ev]
+    θ = abs(imag(λ))
+    return θ > 1e-8 ? θ : nothing
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                         br, ind_bif;
                         nev = 1,
@@ -991,7 +1014,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     period = getperiod(sh, x0, parbif)
 
     bifpt = br.specialpoint[ind_bif]
-    θ0 = _stored_ns_frequency(bifpt.x)
+    θ0 = _get_stored_ns_frequency(bifpt.x)
 
     if ~detailed_type && !isnothing(θ0)
         verbose && println("[FoldNS] using the NS frequency stored in the branch: θ = ", θ0)
@@ -1063,7 +1086,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     period = getperiod(sh, x0, parbif)
 
     bifpt = br.specialpoint[ind_bif]
-    θ0 = _stored_ns_frequency(bifpt.x)
+    θ0 = _get_stored_ns_frequency(bifpt.x)
 
     if ~detailed_type && !isnothing(θ0)
         verbose && println("[PDNS] using the NS frequency stored in the branch: θ = ", θ0)
@@ -1137,7 +1160,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
     bifpt = br.specialpoint[ind_bif]
-    θ0 = _stored_ns_frequency(bifpt.x)
+    θ0 = _get_stored_ns_frequency(bifpt.x)
     θ = if isnothing(θ0)
         _ns_freq_from_eigen(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
     else
@@ -1187,7 +1210,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
     bifpt = br.specialpoint[ind_bif]
-    θ0 = _stored_ns_frequency(bifpt.x)
+    θ0 = _get_stored_ns_frequency(bifpt.x)
 
     if prmtype == true && detailed_type
         return _PDNS_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec, δ, ls)
@@ -1216,8 +1239,8 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
     bifpt = br.specialpoint[ind_bif]
-    ω0 = _stored_ns_frequency(bifpt.x)
-    ω1 = _event_ns_frequency(br, bifpt)
+    ω0 = _get_stored_ns_frequency(bifpt.x)
+    ω1 = _get_event_ns_frequency(br, bifpt)
     valid1 = !isnothing(ω1) && ω1 > 1e-8 && ω1 < π - 1e-8 && (isnothing(ω0) || abs(ω1 - ω0) > 1e-6)
     nf = if !isnothing(ω0) && valid1
         verbose && println("[NSNS] using the NS frequencies stored in the branch: (θ1, θ2) = ", sort((ω0, ω1)))
@@ -1244,8 +1267,8 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     sh = get_discretization(powrap)
     period = getperiod(sh, x0, parbif)
     bifpt = br.specialpoint[ind_bif]
-    ω0 = _stored_ns_frequency(bifpt.x)
-    ω1 = _event_ns_frequency(br, bifpt)
+    ω0 = _get_stored_ns_frequency(bifpt.x)
+    ω1 = _get_event_ns_frequency(br, bifpt)
     valid1 = !isnothing(ω1) && ω1 > 1e-8 && ω1 < π - 1e-8 && (isnothing(ω0) || abs(ω1 - ω0) > 1e-6)
     nf = if !isnothing(ω0) && valid1
         verbose && println("[NSNS] using the NS frequencies stored in the branch: (θ1, θ2) = ", sort((ω0, ω1)))
