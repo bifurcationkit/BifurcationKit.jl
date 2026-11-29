@@ -185,8 +185,8 @@ function d3F(pb::BifFunction{Tf, TFinp, Tdf, Tdfad, Tj, Tjad, TJinp, Td2f, Td2fc
 end
 #####
 
-const _type_jet  = vcat(:T01!, vec([ Symbol("T", i, j)  for i=0:3, j=1:7 if i+i<7]))
-const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<7]))
+const _type_jet  = vcat(:T01!, vec([ Symbol("T", i, j)  for i=0:3, j=1:7 if i+i<7]), :T40, :T50)
+const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<7]), :R40, :R50)
 
 @eval begin
     """
@@ -218,9 +218,11 @@ end
 for Rij in _field_jet
     has_fname = Symbol(:has_, Rij)
     fname_trait = Symbol(:has_, Rij, :_trait)
+    # empty R40/R50 fields use AutoDiff, other empty fields keep the FD fallback
+    default_trait = Rij in (:R40, :R50) ? :(AutoDiff()) : :(FiniteDifferences())
     @eval begin
         $has_fname(::Nothing) = false
-        $fname_trait(::Nothing) = FiniteDifferences()
+        $fname_trait(::Nothing) = $default_trait
 
         $has_fname(jet::Jet) = ~isnothing(jet.$(Rij))
         $has_fname(pb::BifFunction) = $has_fname(pb.jet)
@@ -233,8 +235,10 @@ for Rij in _field_jet
     @eval begin
         $fname_trait(jet::Jet) = if jet.$(Rij) == AutoDiff()
             AutoDiff()
-        elseif jet.$(Rij) == FiniteDifferences() || isnothing(jet.$(Rij))
+        elseif jet.$(Rij) == FiniteDifferences()
             FiniteDifferences()
+        elseif isnothing(jet.$(Rij))
+            $default_trait
         else
             TraitUserPassed()
         end
@@ -360,6 +364,42 @@ function R11(::AutoDiff,
     lens = getlens(prob)
     p = _get(par, getlens(prob))
     ForwardDiff.derivative(x -> apply(jacobian(prob, x0, set(par, lens, x)), dx), p)
+end
+
+function R40(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4; δ = nothing)
+    ForwardDiff.derivative(t -> d3F(prob, x .+ t .* dx4, par, dx1, dx2, dx3), zero(VI.scalartype(dx1)))
+end
+
+function R40(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4; δ = getdelta(prob))
+    ϵ = δ
+    (d3F(prob, x .+ ϵ .* dx4, par, dx1, dx2, dx3) .-
+     d3F(prob, x .- ϵ .* dx4, par, dx1, dx2, dx3)) ./ (2ϵ)
+end
+
+function R50(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4, dx5; δ = nothing)
+    ForwardDiff.derivative(t -> R40(prob, x .+ t .* dx5, par, dx1, dx2, dx3, dx4), zero(VI.scalartype(dx1)))
+end
+
+function R50(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4, dx5; δ = getdelta(prob))
+    ϵ = δ
+    (R40(prob, x .+ ϵ .* dx5, par, dx1, dx2, dx3, dx4) .-
+     R40(prob, x .- ϵ .* dx5, par, dx1, dx2, dx3, dx4)) ./ (2ϵ)
 end
 
 const _dict_doc_string_prob = Dict(
@@ -530,6 +570,7 @@ for (op, at, kd) in (
             
             ## Optional argument
             - `R01` correspond to the computation of dₚF. Can be `AutoDiff(), FiniteDifferences()` or a function `dpF(x,par,p)`
+            - `R40`, `R50` correspond to the computation of the fourth and fifth derivatives of `F` with respect to `x`. Can be `AutoDiff(), FiniteDifferences()` or a function. They default to `AutoDiff()`.
             """
             function $op(_F, u0, parms, lens = (@optic _);
                          jvp = nothing,
@@ -552,6 +593,8 @@ for (op, at, kd) in (
                          R01 = AutoDiff(),
                          R02 = AutoDiff(),
                          R11 = FiniteDifferences(),
+                         R40 = AutoDiff(),
+                         R50 = AutoDiff(),
                          kwargs_jet...)
                 @assert lens isa Int || lens isa AllOpticTypes
                 inplace = something(inplace, _isinplace(_F))
@@ -579,7 +622,7 @@ for (op, at, kd) in (
                 end
 
                 # type unstable but simplifies the types a lot
-                jet = Jet(;δ = delta, R01 , R02, R11, kwargs_jet...)
+                jet = Jet(;δ = delta, R01 , R02, R11, R40, R50, kwargs_jet...)
                 vf = BifFunction(Foop,
                                 Finp,
                                 jvp,
