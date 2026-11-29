@@ -177,7 +177,7 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
     ζ0, ζ1 = r1.ζ
     ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
@@ -211,7 +211,7 @@ function _R2_normal_form_prm_coll(powrap, br, ind_bif;
     ζ0, ζ1 = r2.ζ
     ζ★0, ζ★1 = r2.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -249,7 +249,7 @@ function _R3_normal_form_prm_coll(powrap, br, ind_bif;
     r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -288,7 +288,7 @@ function _R4_normal_form_prm_coll(powrap, br, ind_bif;
     r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -327,7 +327,7 @@ function _GPD_normal_form_prm_coll(powrap, br, ind_bif;
     gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -358,7 +358,7 @@ function _PDNS_normal_form_prm_coll(powrap, br, ind_bif;
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
     ζ1, ζ = pdn.ζ; ζ★1, ζ★ = pdn.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -394,7 +394,7 @@ function _FoldPD_normal_form_prm_coll(powrap, br, ind_bif;
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
     ζ0, ζ1 = fpd.ζ; ζ★0, ζ★1 = fpd.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ0, ζ★0)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ0, ζ★0)
@@ -498,25 +498,16 @@ end
 Unfolding of the codim 2 normal forms computed with the Poincaré return map: the
 linear terms of the unfolded normal form as functions of the two parameters (p1, p2).
 The parameter derivatives of the return map and of its jacobian are computed with
-finite differences, in the same way as in the Neimark-Sacker normal form for shooting.
+`R01` and `R11` for the two parameter lenses.
 
 Parameter derivatives of the Poincaré return map at the fixed point xₛ:
 r01ⱼ = dΠ/dpⱼ and R11ⱼ(v) = d²Π/(dx dpⱼ)[v]
 """
-function _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ;
-                             JΠ = (x, p) -> jacobian(Π, x, p))
-    pars1p = set(parbif, lens1, _get(parbif, lens1) + δ)
-    pars1m = set(parbif, lens1, _get(parbif, lens1) - δ)
-    pars2p = set(parbif, lens2, _get(parbif, lens2) + δ)
-    pars2m = set(parbif, lens2, _get(parbif, lens2) - δ)
-    r01₁ = (Π(xₛ, pars1p).u .- Π(xₛ, pars1m).u) ./ (2δ)
-    r01₂ = (Π(xₛ, pars2p).u .- Π(xₛ, pars2m).u) ./ (2δ)
-    J1p = JΠ(xₛ, pars1p)
-    J1m = JΠ(xₛ, pars1m)
-    J2p = JΠ(xₛ, pars2p)
-    J2m = JΠ(xₛ, pars2m)
-    R11₁(dx) = (apply(J1p, dx) .- apply(J1m, dx)) ./ (2δ)
-    R11₂(dx) = (apply(J2p, dx) .- apply(J2m, dx)) ./ (2δ)
+function _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
+    r01₁ = R01(Π, xₛ, parbif, lens1).u
+    r01₂ = R01(Π, xₛ, parbif, lens2).u
+    R11₁(dx) = R11(Π, xₛ, parbif, dx, lens1).u
+    R11₂(dx) = R11(Π, xₛ, parbif, dx, lens2).u
     return (; r01₁, r01₂, R11₁, R11₂)
 end
 
@@ -583,7 +574,7 @@ function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
     # with μ₁ = α₁⋅δp₁ + α₂⋅δp₂ and μ₂ = β₁⋅δp₁ + β₂⋅δp₂
     ζ0, ζ1 = r1.ζ; ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
@@ -698,7 +689,7 @@ function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
     ζ0, ζ1 = r2.ζ; ζ★0, ζ★1 = r2.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -812,7 +803,7 @@ function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
 
     # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -871,7 +862,7 @@ function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
 
     # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -930,7 +921,7 @@ function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMini
 
     # unfolding: x ─▶ -x + β⋅x + b3⋅x³ + b5⋅x⁵ with β = β₁⋅δp₁ + β₂⋅δp₂
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -986,7 +977,7 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractM
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
     ζ0, ζ1 = ff.ζ; ζ★0, ζ★1 = ff.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ0, ζ★0)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ0, ζ★0)
@@ -1053,7 +1044,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractM
     # with βᵢ = βᵢ₁⋅δp₁ + βᵢ₂⋅δp₂
     ζ1, ζ = fn.ζ; ζ★1, ζ★ = fn.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
@@ -1125,7 +1116,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMin
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
     ζ1, ζ = pdn.ζ; ζ★1, ζ★ = pdn.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, getdelta(powrap))
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)

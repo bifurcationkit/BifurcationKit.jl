@@ -244,7 +244,7 @@ let
     @test nf2.nf.c ≈ 1.827175 atol = 1e-10
 end
 ####################################################################################################
-# case of the fold-flip (LPPD)
+# case of the fold-period-doubling (LPPD)
 let
     Fr1(u, p) = [u[1] + p.a / 2 * u[1]^2 + p.b / 2 * u[2]^2 + p.c / 6 * u[1]^3 + p.d / 2 * u[1] * u[2]^2,
                  -u[2] + p.e * u[1] * u[2]]

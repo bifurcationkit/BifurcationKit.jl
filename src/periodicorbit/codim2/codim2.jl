@@ -2,6 +2,8 @@ function d2PO(f, x, dx1, dx2)
    return ForwardDiff.derivative(t2 -> ForwardDiff.derivative( t1 -> f(x .+ t1 .* dx1 .+ t2 .* dx2,), 0), 0)
 end
 
+d3PO(f, x, dx1, dx2, dx3) = ForwardDiff.derivative(t -> d2PO(f, x .+ t .* dx3, dx1, dx2), 0)
+
 for (op, at) in (
            (:NeimarkSackerMinimallyAugmentedFormulation, AbstractMinimallyAugmentedFormulation_Hopf_NS),
            (:PeriodDoublingMinimallyAugmentedFormulation, AbstractMinimallyAugmentedFormulation_Fold_PD)
