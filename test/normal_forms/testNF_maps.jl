@@ -251,13 +251,13 @@ let
     pars = (a = 1.0, b = 2.0, c = 3.0, d = 4.0, e = 5.0)
     prob = BK.BifurcationProblem(Fr1, zeros(2), pars, (@optic _.a))
     J = BK.jacobian(prob, zeros(2), pars)
-    ff = BK.FoldFlip_normal_form(prob, zeros(2), pars, J)
+    ff = BK.FoldPD_normal_form(prob, zeros(2), pars, J)
     @test ff isa BK.FoldPD
     @test ff.nf.a0 ≈ pars.a / (2 * pars.e)
     @test ff.nf.b0 ≈ pars.b * pars.e / 2
     @test ff.nf.c0 ≈ pars.c / (6 * pars.e^2)
     @test ff.nf.d0 ≈ pars.d / 2
-    fflow = BK.FoldFlip_normal_form(prob, zeros(2), pars, J, [1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0])
+    fflow = BK.FoldPD_normal_form(prob, zeros(2), pars, J, [1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0])
     @test fflow.nf.a0 ≈ ff.nf.a0
     @test fflow.nf.b0 ≈ ff.nf.b0
     @test fflow.nf.c0 ≈ ff.nf.c0

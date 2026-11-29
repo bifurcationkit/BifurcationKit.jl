@@ -71,7 +71,7 @@ function Base.show(io::IO, bp::R1PO)
         if bp.prm
             println(io, "├─ Normal form (Poincaré return map):")
             println(io, "├       x ─▶ x + y")
-            println(io, "├       y ─▶ y + μ₁ + μ₂⋅x + a⋅x² + b⋅x⋅y")
+            println(io, "├       y ─▶ y + μ₁ + μ₂⋅y + a⋅x² + b⋅x⋅y")
             (; a, b) = bp.nf
             println(io, "├─── a = ", a)
             println(io, "├─── b = ", b)
@@ -81,7 +81,6 @@ function Base.show(io::IO, bp::R1PO)
             else
                 println(io, "├─── β = β₁⋅δp₁ + β₂⋅δp₂,  (β₁, β₂) = ", bp.nf.β)
             end
-            printstyled(io, "├─── NS curve on one side.\n", bold = true, color=:blue)
         else
             println(io, "├─ Normal form (Iooss):")
             println(io, "├       ∂ξ₁ = ξ₂")
@@ -89,9 +88,9 @@ function Base.show(io::IO, bp::R1PO)
             println(io, "├─── a = ", bp.nf.a1)
             println(io, "├─── b = ", bp.nf.b1)
             println(io, "├─── a⋅b = ", bp.nf.a1*bp.nf.b1)
-            printstyled(io, "├─── NS curve on one side.\n", bold = true, color=:blue)
         end
     end
+    printstyled(io, "├─ Generically a NS curve meets tangentially a fold curve\n", bold = true, color=:blue)
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end
 

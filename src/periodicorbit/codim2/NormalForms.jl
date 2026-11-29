@@ -179,14 +179,9 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
     lens1, lens2 = get_lenses(br)
     (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
-    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
-    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
-    α1 = LA.dot(ζ★0, r01₁)
-    α2 = LA.dot(ζ★0, r01₂)
-    β1 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
-    β2 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, R2)
 
-    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β, α), powrap, true)
 end
 
 function _R2_normal_form_prm_coll(powrap, br, ind_bif;
@@ -512,18 +507,92 @@ function _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
 end
 
 """
-Solves (I - dΠ)⋅Ψ = -r01
+Solves (I - dΠ)⋅Ψ = r01
 """
-@inline _solve_shifted_ls_for_prm(dΠ, r01, ls) = ls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), -r01)[1]
+@inline _solve_shifted_ls_for_prm(dΠ, r01, ls) = ls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), r01)[1]
 
 """
 Same as `_solve_shifted_ls_for_prm` when `dΠ` has the eigenvalue 1: bordered system [I-dΠ ζ; ζ★ᵀ 0]⋅[Ψ; s] = [-r01; 0]
 which sets the critical component of Ψ to zero (as in the fold normal form of `src/NormalForms.jl`)"""
 function _solve_shifted_bls_for_prm(dΠ, r01, ζ, ζ★; bls = MatrixBLS())
     𝒯 = VI.scalartype(ζ)
-    Ψ, _, cv, it = bls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), ζ, ζ★, zero(𝒯), -r01, zero(𝒯))
+    Ψ, _, cv, it = bls(ShiftedOperator(;J = dΠ, a₀ = 1, a₁ = -1), ζ, ζ★, zero(𝒯), r01, zero(𝒯))
     ~cv && @debug "[unfolding Ψ] Bordered linear solver did not converge. it = $it"
     return Ψ
+end
+
+"""
+Unfolding coefficients `(α, β)` of the strong resonance 1:1 of the Poincaré return map:
+
+    x ─▶ x + y
+    y ─▶ y + μ₁ + μ₂⋅y + a⋅x² + b⋅x⋅y
+
+with `μ₁ = α₁⋅δp₁ + α₂⋅δp₂` and `μ₂ = β₁⋅δp₁ + β₂⋅δp₂`.
+
+# Arguments
+- `dΠ` jacobian of the return map at the fixed point `xₛ`
+- `(ζ0, ζ1)`, `(ζ★0, ζ★1)` right / left Jordan chains with the biorthogonal
+  normalization `⟨ζ★0, ζ1⟩ = ⟨ζ★1, ζ0⟩ = 1` (see `_get_jordan_block2`)
+- `r01₁, r01₂` parameter derivatives `∂Π/∂p₁₂` of the return map at `xₛ`
+- `R11₁(dx), R11₂(dx)` mixed derivatives `∂²Π/(∂x∂p₁₂)⋅dx`
+- `R2(dx1, dx2)` bilinear form `∂²Π/∂x²[dx1, dx2]`
+"""
+function _r1_unfolding_coefficients(
+        dΠ, ζ0, ζ1, ζ★0, ζ★1,
+        r01₁, r01₂, R11₁, R11₂, R2)
+
+    # Solve (dΠ - I) h = rhs with <ζ★1, h> = 0
+    solveL(rhs) = _solve_shifted_bls_for_prm(
+        dΠ, -rhs, ζ1, ζ★1)
+
+    # Quadratic derivatives
+    B00 = R2(ζ0, ζ0)
+    B01 = R2(ζ0, ζ1)
+    B11 = R2(ζ1, ζ1)
+
+    a = LA.dot(ζ★0, B00) / 2
+    b = LA.dot(ζ★1, B00) +
+        LA.dot(ζ★0, B01)
+
+    # Quadratic centre manifold coefficients
+    h20 = solveL(2a .* ζ1 .- B00)
+    h11 = solveL(b .* ζ1 .+ h20 .- B01)
+
+    # Enforce solvability of the h02 equation
+    γ = LA.dot(ζ★0, B11 .- h20 .- 2 .* h11) / 2
+
+    h20 = h20 .+ γ .* ζ0
+    h11 = h11 .+ γ .* ζ1
+
+    h02 = solveL(h20 .+ 2 .* h11 .- B11)
+
+    function unfold(r01, R11)
+
+        α = LA.dot(ζ★0, r01)
+
+        Ψ = solveL(α .* ζ1 .- r01)
+
+        E0 = R11(ζ0) .+ R2(ζ0, Ψ) .-
+             α .* h11
+
+        E1 = R11(ζ1) .+ R2(ζ1, Ψ) .-
+             α .* (h11 .+ h02)
+
+        m = LA.dot(ζ★0, E0)
+
+        t = LA.dot(ζ★1, E0) +
+            LA.dot(ζ★0, E1)
+
+        β = t - b * m / (2a)
+
+        return α, β
+    end
+
+    α1, β1 = unfold(r01₁, R11₁)
+    α2, β2 = unfold(r01₂, R11₂)
+
+    return (; α = (α1, α2),
+              β = (β1, β2))
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
@@ -570,20 +639,15 @@ function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinim
 
     # unfolding:
     #   x ─▶ x + y
-    #   y ─▶ y + μ₁ + μ₂⋅x + a⋅x² + b⋅x⋅y
+    #   y ─▶ y + μ₁ + μ₂⋅y + a⋅x² + b⋅x⋅y
     # with μ₁ = α₁⋅δp₁ + α₂⋅δp₂ and μ₂ = β₁⋅δp₁ + β₂⋅δp₂
     ζ0, ζ1 = r1.ζ; ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
     (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2)
     R2(dx1, dx2) = d2F(Π, xₛ, parbif, dx1, dx2).u
-    Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
-    Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
-    α1 = LA.dot(ζ★0, r01₁)
-    α2 = LA.dot(ζ★0, r01₂)
-    β1 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
-    β2 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+    (; α, β) = _r1_unfolding_coefficients(dΠ, ζ0, ζ1, ζ★0, ζ★1, r01₁, r01₂, R11₁, R11₂, R2)
 
-    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β, α), powrap, true)
 end
 
 """
@@ -605,7 +669,7 @@ A `NamedTuple` with fields
 """
 function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
                    verbose = false, ampfactor = one(s))
-    r1.prm || error("The Neimark-Sacker predictor from R1 is only implemented for the Poincaré return map (shooting).")
+    r1.prm || error("The Neimark-Sacker predictor from R1 is only implemented for the Poincaré return map (shooting). Pass `normal_form_kwargs = (prm = Val(true),),` to `continuation`.")
 
     (; a, b, β, α) = r1.nf
     s = float(s)
@@ -613,8 +677,7 @@ function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
 
     S = 2a * (b - 2a)
     @assert S !=0 || error("S ≠ 0 is required! ")
-    s *= sign(S)
-    μ2 = s
+    μ2 = abs(s) * sign(S)
     μ1 = -a / (b - 2a)^2 * μ2^2 # Numerical Bifurcation Analysis of Maps, page 62
     c  = 1 + a * μ2 / (2a-b)
     abs(c) <= 1 || error("s = $s is not on the NS curve: |c| > 1, c = $c, b = $b.")

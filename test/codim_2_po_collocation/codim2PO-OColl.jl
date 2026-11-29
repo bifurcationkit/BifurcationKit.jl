@@ -63,7 +63,6 @@ brpo_pd = continuation(coll2, deepcopy(ci), PALC(), ContinuationPar(opts_po_cont
     )
 
 get_normal_form(brpo_pd, 1, prm = Val(true))
-# test PD normal form computation using Iooss method
 get_normal_form(brpo_pd, 1, prm = Val(false))
 ################################################################################
 # codim 2 Fold

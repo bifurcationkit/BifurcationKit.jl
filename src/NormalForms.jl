@@ -1811,7 +1811,6 @@ end
 function R1_normal_form(prob::AbstractBifurcationProblem, x0, parbif, ζ0, ζ1, ζ★0, ζ★1; verbose = false)
     abs(VI.inner(ζ★0, ζ0)) > 1e-8 && @warn "⟨ζ★0, ζ0⟩ = $(VI.inner(ζ★0, ζ0)) is not close to 0, the eigenvectors do not form a Jordan chain basis."
     R2 = BilinearMap((dx1, dx2) -> d2F(prob, x0, parbif, dx1, dx2))
-
     # Numerical Normal Forms for Codim 2 Bifurcations of Fixed Points with at Most Two Critical Eigenvalues, 10.1137/030601508
     h20 = R2(ζ0, ζ0)
     h11 = R2(ζ0, ζ1)
