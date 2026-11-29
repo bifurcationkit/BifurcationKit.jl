@@ -25,13 +25,13 @@ function get_normal_form(prob::AbstractBifurcationProblem,
     if bifpt.type == :R1
         return R1_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, prm)
     elseif bifpt.type == :R2
-        return R2_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, bls, bls_adjoint, ls)
+        return R2_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, bls, bls_adjoint, ls, prm)
     elseif bifpt.type == :R3
-        return R3_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
+        return R3_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls, prm)
     elseif bifpt.type == :R4
-        return R4_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
+        return R4_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls, prm)
     elseif bifpt.type == :gpd
-        return GPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
+        return GPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls, prm)
     elseif bifpt.type == :cusp
         return CuspPO_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
     elseif bifpt.type == :ch
@@ -62,6 +62,26 @@ for (op, nfop) in ((:CuspPO, :CuspPO), (:R1PO, :R1), (:R2PO, :R2), (:R3PO, :R3),
         end
     end
 end
+function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        prm::Val{prmtype} = Val(false),
+                        kwargs_nf...) where {prmtype}
+    𝐌𝐚 = get_formulation(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    if prmtype == true
+        return _R2_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec)
+    end
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+    coll = get_discretization(powrap)
+    period = getperiod(coll, x0, parbif)
+    nf = _R2_normal_form_collocation_iooss(powrap, x0, parbif; verbose)
+    return R2PO(x0, period, parbif, get_lenses(br), nf.v1, nf.v1★, nf, powrap, false)
+end
 function _R1_normal_form_prm_coll(powrap, br, ind_bif;
                                   nev = 1,
                                   verbose = false,
@@ -72,38 +92,10 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
 
-    coll = get_discretization(powrap)
-    N, m, Ntst = size(coll)
-    𝒯 = eltype(coll)
-    period = getperiod(coll, x0, parbif)
     optn = get_newton_options(br)
-    optn = @set optn.linsolver = DefaultLS()
+    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    Π = PoincareMap(powrap, x0, parbif, optn)
-    xₛ = x0[1:N]
-
-    δ1 = δ === nothing ? getdelta(powrap) : convert(𝒯, δ)
-    δ2 = sqrt(δ1)
-    δ3 = δ1^(1/3)
-
-    d1Π(x, p, dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
-    d2Π(x, p, dx1, dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
-    d3Π(x, p, dx1, dx2, dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
-    JΠ(x, p) = finite_differences(z -> Π(z, p).u, x)
-
-    dΠ = JΠ(xₛ, parbif)
-
-    _nrm = norm(Π(xₛ, parbif).u - xₛ, Inf)
-    _nrm > 1e-12 && @warn "[R1 normal form PRM collocation], residual = $_nrm"
-
-    probΠ = BifurcationProblem(
-        (x, p) -> Π(x, p).u,
-        xₛ, parbif, lens;
-        J = JΠ,
-        d2F = d2Π,
-        d3F = d3Π,
-        R01 = FiniteDifferences(),
-    )
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
 
     r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
 
@@ -119,8 +111,240 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
     β1 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
     β2 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
 
-    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★,
-                (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+    return R1PO(x0, period, parbif, get_lenses(br), r1.ζ, r1.ζ★, (; r1.nf..., β = (β1, β2), α = (α1, α2)), powrap, true)
+end
+
+function _R2_normal_form_prm_coll(powrap, br, ind_bif;
+                                  nev = 1,
+                                  verbose = false,
+                                  lens = getlens(br),
+                                  Teigvec = _getvectortype(br),
+                                  δ = nothing,
+                                  ls = DefaultLS(),
+                                  bls = MatrixBLS(),
+                                  bls_adjoint = bls,
+                                  kwargs_nf...)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    optn = get_newton_options(br)
+    δ1 = δ === nothing ? getdelta(powrap) : δ
+
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+
+    r2 = R2_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, bls, bls_adjoint)
+
+    ζ0, ζ1 = r2.ζ
+    ζ★0, ζ★1 = r2.ζ★
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    μ11 = LA.dot(ζ★0, R11₁(ζ0) .+ R2(ζ0, Ψ₁))
+    μ12 = LA.dot(ζ★0, R11₂(ζ0) .+ R2(ζ0, Ψ₂))
+    μ21 = LA.dot(ζ★0, R11₁(ζ1) .+ R2(ζ1, Ψ₁))
+    μ22 = LA.dot(ζ★0, R11₂(ζ1) .+ R2(ζ1, Ψ₂))
+
+    return R2PO(x0, period, parbif, get_lenses(br), r2.ζ, r2.ζ★, (; r2.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
+end
+
+function _R3_normal_form_prm_coll(powrap, br, ind_bif;
+                                  nev = 1,
+                                  verbose = false,
+                                  lens = getlens(br),
+                                  Teigvec = _getvectortype(br),
+                                  δ = nothing,
+                                  ls = DefaultLS(),
+                                  kwargs_nf...)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    optn = get_newton_options(br)
+    δ1 = δ === nothing ? getdelta(powrap) : δ
+
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+
+    F = LA.eigen(dΠ)
+    ind = argmin(abs.(F.values .- cis(2π / 3)))
+    ζ = F.vectors[:, ind]
+    ζ ./= LA.norm(ζ)
+    Fp = LA.eigen(dΠ')
+    indp = argmin(abs.(Fp.values .- cis(-2π / 3)))
+    ζ★ = Fp.vectors[:, indp]
+    ζ★ ./= LA.dot(ζ, ζ★)
+    r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
+
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    ev = LA.dot(r3.ζ★, apply(dΠ, r3.ζ))
+    dλ₁ = LA.dot(r3.ζ★, R11₁(r3.ζ) .+ R2(r3.ζ, Ψ₁))
+    dλ₂ = LA.dot(r3.ζ★, R11₂(r3.ζ) .+ R2(r3.ζ, Ψ₂))
+
+    return R3PO(x0, period, parbif, get_lenses(br), r3.ζ, r3.ζ★, (; r3.nf...,
+                 θ = (imag(conj(ev) * dλ₁), imag(conj(ev) * dλ₂)),
+                 r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
+end
+
+function _R4_normal_form_prm_coll(powrap, br, ind_bif;
+                                  nev = 1,
+                                  verbose = false,
+                                  lens = getlens(br),
+                                  Teigvec = _getvectortype(br),
+                                  δ = nothing,
+                                  ls = DefaultLS(),
+                                  kwargs_nf...)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    optn = get_newton_options(br)
+    δ1 = δ === nothing ? getdelta(powrap) : δ
+
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+
+    F = LA.eigen(dΠ)
+    ind = argmin(abs.(F.values .- im))
+    ζ = F.vectors[:, ind]
+    ζ ./= LA.norm(ζ)
+    Fp = LA.eigen(dΠ')
+    indp = argmin(abs.(Fp.values .- (-im)))
+    ζ★ = Fp.vectors[:, indp]
+    ζ★ ./= LA.dot(ζ, ζ★)
+    r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
+
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    ev = LA.dot(r4.ζ★, apply(dΠ, r4.ζ))
+    dλ₁ = LA.dot(r4.ζ★, R11₁(r4.ζ) .+ R2(r4.ζ, Ψ₁))
+    dλ₂ = LA.dot(r4.ζ★, R11₂(r4.ζ) .+ R2(r4.ζ, Ψ₂))
+
+    return R4PO(x0, period, parbif, get_lenses(br), r4.ζ, r4.ζ★, (; r4.nf...,
+                 θ = (imag(conj(ev) * dλ₁), imag(conj(ev) * dλ₂)),
+                 r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
+end
+
+function _GPD_normal_form_prm_coll(powrap, br, ind_bif;
+                                   nev = 1,
+                                   verbose = false,
+                                   lens = getlens(br),
+                                   Teigvec = _getvectortype(br),
+                                   δ = nothing,
+                                   ls = DefaultLS(),
+                                   kwargs_nf...)
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+
+    optn = get_newton_options(br)
+    δ1 = δ === nothing ? getdelta(powrap) : δ
+
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+
+    F = LA.eigen(dΠ)
+    ind = argmin(abs.(F.values .+ 1))
+    ζ = real.(F.vectors[:, ind])
+    ζ ./= LA.norm(ζ)
+    Fp = LA.eigen(dΠ')
+    indp = argmin(abs.(Fp.values .+ 1))
+    ζ★ = real.(Fp.vectors[:, indp])
+    ζ★ ./= LA.dot(ζ, ζ★)
+    gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
+
+    lens1, lens2 = get_lenses(br)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
+    Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
+    Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
+    β1 = LA.dot(gpd.ζ★, R11₁(gpd.ζ) .+ R2(gpd.ζ, Ψ₁))
+    β2 = LA.dot(gpd.ζ★, R11₂(gpd.ζ) .+ R2(gpd.ζ, Ψ₂))
+
+    return GPDPO(x0, period, parbif, get_lenses(br), gpd.ζ, gpd.ζ★, (; gpd.nf..., β = (β1, β2)), powrap, true)
+end
+
+function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        prm::Val{prmtype} = Val(false),
+                        kwargs_nf...) where {prmtype}
+    𝐌𝐚 = get_formulation(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    if prmtype == true
+        return _R3_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec, kwargs_nf...)
+    end
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+    coll = get_discretization(powrap)
+    period = getperiod(coll, x0, parbif)
+    return R3PO(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
+end
+
+function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        prm::Val{prmtype} = Val(false),
+                        kwargs_nf...) where {prmtype}
+    𝐌𝐚 = get_formulation(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    if prmtype == true
+        return _R4_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec, kwargs_nf...)
+    end
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+    coll = get_discretization(powrap)
+    period = getperiod(coll, x0, parbif)
+    return R4PO(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
+end
+
+function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        prm::Val{prmtype} = Val(false),
+                        kwargs_nf...) where {prmtype}
+    𝐌𝐚 = get_formulation(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    if prmtype == true
+        return _GPD_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec, kwargs_nf...)
+    end
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+    coll = get_discretization(powrap)
+    period = getperiod(coll, x0, parbif)
+    return GPDPO(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
+end
+
+function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+                        br, ind_bif;
+                        nev = 1,
+                        verbose = false,
+                        lens = getlens(br),
+                        Teigvec = _getvectortype(br),
+                        prm::Val{prmtype} = Val(false),
+                        kwargs_nf...) where {prmtype}
+    𝐌𝐚 = get_formulation(𝐏𝐛)
+    powrap = get_wrap_po(𝐌𝐚)
+    if prmtype == true
+        return _R1_normal_form_prm_coll(powrap, br, ind_bif; nev, verbose, lens, Teigvec)
+    end
+    (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
+    restore_problem!(powrap, saved, parbif)
+    coll = get_discretization(powrap)
+    period = getperiod(coll, x0, parbif)
+    nf = _R1_normal_form_collocation_iooss(powrap, x0, parbif; verbose)
+    return R1PO(x0, period, parbif, get_lenses(br), nf.v1, nf.phi, nf, powrap, false)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -170,7 +394,7 @@ function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                         lens = getlens(br),
                         Teigvec = _getvectortype(br),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -243,16 +467,18 @@ function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
     s = float(s)
     abs(b) < 100 * eps(s) && error("b ≈ 0: degenerate R1 bifurcation, cannot predict the NS curve.")
 
-    μ1 = (a - b) * s^2 # Numerical Bifurcation Analysis of Maps, page 62
-    μ2 = (b - 2a) * s
-    c  = 1 + b * s / 2
-    abs(c) <= 1 || error("s = $s is not on the NS curve: |1 + b*s/2| > 1.")
+    S = 2a * (b - 2a)
+    @assert S !=0 || error("S ≠ 0 is required! ")
+    s *= sign(S)
+    μ2 = s
+    μ1 = -a / (b - 2a)^2 * μ2^2 # Numerical Bifurcation Analysis of Maps, page 62
+    c  = 1 + a * μ2 / (2a-b)
+    abs(c) <= 1 || error("s = $s is not on the NS curve: |c| > 1, c = $c, b = $b.")
     ω  = acos(c)
 
     M = [α[1] α[2];
          β[1] β[2]]
-    abs(LA.det(M)) < 100 * eps(float(one(eltype(M)))) &&
-        error("Singular R1 unfolding matrix: cannot solve for (p₁, p₂).")
+    abs(LA.det(M)) < 100 * eps(float(one(eltype(M)))) && error("Singular R1 unfolding matrix: cannot solve for (p₁, p₂).")
     δp = M \ [μ1, μ2]
 
     p10 = _get(r1.params, r1.lens[1])
@@ -266,8 +492,8 @@ function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
     ζ = ζ0 .+ (λ - one(λ)) .* ζ1
     ζ ./= norm(ζ)
 
-    verbose && println("──▶ R1 → NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
-    return (; p1, p2, params = (p1, p2), ω, EigenVec = ζ, s)
+    verbose && println("──▶ [R1] NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
+    return (; p1, p2, params = (p1, p2), ω, δp, s)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
@@ -280,7 +506,7 @@ function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                         bls_adjoint = bls,
                         ls = DefaultLS(),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -349,6 +575,7 @@ function predictor(r2::R2PO, ::Val{:NeimarkSacker}, s::Real;
                    ampfactor = one(s))
     r2.prm || error("The Neimark-Sacker predictor from R2 is only implemented for the Poincaré return map (shooting).")
     (; μ1, μ2, d, c) = r2.nf
+    s = abs(s)
     (0 <= s < 4) || error("s = $s is not on the NS curve: need 0 <= s < 4.")
 
     # the first curve is μ₂ = -μ₁ > 0
@@ -378,8 +605,8 @@ function predictor(r2::R2PO, ::Val{:NeimarkSacker}, s::Real;
     ζ = ζ0 .+ (one(λ) + λ) .* ζ1
     ζ ./= norm(ζ)
 
-    verbose && println("──▶ R2 → NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
-    return (; p1, p2, params = (p1, p2), ω, EigenVec = ζ, s, δp)
+    verbose && println("──▶ [R2] NS prediction: p = (", p1, ", ", p2, "), ω = ", ω)
+    return (; p1, p2, params = (p1, p2), ω, s, δp)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
@@ -390,7 +617,7 @@ function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                         Teigvec = _getvectortype(br),
                         ls = DefaultLS(),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -444,7 +671,7 @@ function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                         Teigvec = _getvectortype(br),
                         ls = DefaultLS(),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -498,7 +725,7 @@ function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinima
                         Teigvec = _getvectortype(br),
                         ls = DefaultLS(),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -547,7 +774,7 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
                         lens = getlens(br),
                         Teigvec = _getvectortype(br),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -600,7 +827,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
                         lens = getlens(br),
                         Teigvec = _getvectortype(br),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
@@ -656,7 +883,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
                         Teigvec = _getvectortype(br),
                         ls = DefaultLS(),
                         kwargs_nf...)
-    𝐌𝐚 = get_discretization(𝐏𝐛)
+    𝐌𝐚 = get_formulation(𝐏𝐛)
     powrap = get_wrap_po(𝐌𝐚)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)

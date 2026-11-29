@@ -67,17 +67,17 @@ get_normal_form(brpo_pd, 1, prm = Val(true))
 get_normal_form(brpo_pd, 1, prm = Val(false))
 ################################################################################
 # codim 2 Fold
-opts_pocoll_fold = ContinuationPar(BK.getcontparams(brpo_fold), detect_bifurcation = 3, max_steps = 3, p_min = 0., p_max=1.2, n_inversion = 4)
+opts_pocoll_fold = ContinuationPar(BK.getcontparams(brpo_fold), detect_bifurcation = 0, max_steps = 3, p_min = 0., p_max=1.2, n_inversion = 4)
 @reset opts_pocoll_fold.newton_options.tol = 1e-12
 
-for jma in (BK.MinAug(), BK.MinAugMatrixBased(), ), usehessian in (true, false), steigen in (true, false)
-    fold_po_coll1 = @time continuation(deepcopy(brpo_fold), 1, (@optic _.ϵ), opts_pocoll_fold;
-            verbosity = 0, plot = false,
-            detect_codim2_bifurcation = 1,
-            # start_with_eigen = steigen,
+for jacobian_ma in (BK.MinAug(), BK.MinAugMatrixBased(), ), usehessian in (true, false), steigen in (true, false)
+    fold_po_coll1 = @time continuation(deepcopy(brpo_fold), 2, (@optic _.ϵ), opts_pocoll_fold;
+            # verbosity = 0, plot = false,
+            detect_codim2_bifurcation = 2,
+            start_with_eigen = false,
             usehessian,
             bothside = Val(true),
-            jacobian_ma = jma,
+            jacobian_ma,
             bdlinsolver = BorderingBLS(solver = DefaultLS(), check_precision = false),
             )
     @assert ~isnothing(fold_po_coll1.eig)
@@ -179,6 +179,8 @@ gpd_nf = BK.get_normal_form(pd_po_coll2, 4)
 gpd_nf = BK.get_normal_form(pd_po_coll2, 2)
 @test gpd_nf.params.ϵ ≈ 1.093 atol = 1e-3
 @test gpd_nf.params.b0 ≈ 0.218 atol = 1e-3
+
+gpd_prm = BK.get_normal_form(pd_po_coll2, 4; prm = Val(true))
 
 _probpd = pd_po_coll2.prob
 _x = pd_po_coll2.sol[end].x

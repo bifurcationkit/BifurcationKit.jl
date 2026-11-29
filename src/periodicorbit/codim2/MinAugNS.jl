@@ -414,10 +414,7 @@ function _init_ns_vectors_minaug(prob, xₙₛ, parₙₛ, ω, bdlinsolver, bdli
     L = jacobian_neimark_sacker(prob, u0, parₙₛ, ω)
     L★ = has_adjoint(prob) ? jacobian_adjoint_neimark_sacker(prob, u0, parₙₛ, ω) : adjoint(L)
 
-    (; v, w, itv, itw) = __compute_bordered_vectors_ns(
-        bdlinsolver, bdlinsolver_adjoint,
-        L, L★, a, b, VI.zerovector(a), 𝒯)
-
+    (; v, w, itv, itw) = __compute_bordered_vectors_ns( bdlinsolver, bdlinsolver_adjoint, L, L★, a, b, VI.zerovector(a), 𝒯)
     @debug "RIGHT EIGENVECTORS" itv ω norminf(residual(prob, u0, parₙₛ)) norminf(apply(L, v))
     @debug "LEFT  EIGENVECTORS" itw ω norminf(apply(L★, w))
 
