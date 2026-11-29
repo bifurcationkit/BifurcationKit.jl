@@ -186,68 +186,43 @@ end
     return outc
 end
 
-# jacobian of the shooting functional
-@views function po_jvp(sh::Shooting,
-                    x::AbstractVector,
-                    pars,
-                    dx::AbstractVector; 
-                    δ = getdelta(sh))
-    # period of the cycle
+# jacobian of the shooting functional, common to AbstractVector and BorderedArray
+function po_jvp(sh::Shooting,
+                x::Union{AbstractVector, BorderedArray},
+                pars,
+                dx::Union{AbstractVector, BorderedArray};
+                δ = convert(VI.scalartype(x), getdelta(sh)))
+    # periods of the cycle and of the perturbation
     dT = getperiod(sh, dx)
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
 
-    xc = get_time_slices(sh, x)
+    xc  = get_time_slices(sh, x)
     dxc = get_time_slices(sh, dx)
 
     # variable to hold the computed result
-    out = similar(x)
+    out = VI.zerovector(x)
     outc = get_time_slices(sh, out)
 
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            tmp = jvp(sh.flow, xc[:, ii], pars, dxc[:, ii], sh.ds[ii] * T)
             # call jacobian of the flow, jacobian-vector product
-            outc[:, ii] .= tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* sh.ds[ii] .* dT .- dxc[:, ip1]
+            tmp = jvp(sh.flow, _getindex(xc, ii), pars, _getindex(dxc, ii), sh.ds[ii] * T)
+            _copyto_slice!(_getindex(outc, ii), tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* sh.ds[ii] .* dT .- _getindex(dxc, ip1))
         end
     else
+        xc isa AbstractMatrix && dxc isa AbstractMatrix || error("Not implemented yet. Try using AbstractVectors instead")
         solOde = jvp(sh.flow, xc, pars, dxc, sh.ds .* T)
         # call jacobian of the flow, jacobian-vector product
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= solOde[ii].du .+ vector_field(sh.flow, solOde[ii].u, pars) .* sh.ds[ii] .* dT .- dxc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), solOde[ii].du .+ vector_field(sh.flow, solOde[ii].u, pars) .* sh.ds[ii] .* dT .- _getindex(dxc, ip1))
         end
     end
 
     # add constraint
-    N = div(length(x) - 1, M)
-    out[end] = @views sh.section(x[1:N], T, dx[1:N], dT)
-    return out
-end
-
-# jacobian of the shooting functional, this allows for Array state space
-function po_jvp(sh::Shooting, x::BorderedArray, pars, dx::BorderedArray; δ = convert(VI.scalartype(x), getdelta(sh)))
-    dT = getperiod(sh, dx)
-    T  = getperiod(sh, x)
-    M  = get_mesh_size(sh)
-
-    # variable to hold the computed result
-    out = VI.zerovector(x)
-
-    if ~isparallel(sh)
-        for ii in 1:M
-            ip1 = (ii == M) ? 1 : ii+1
-            # call jacobian of the flow
-            tmp = jvp(sh.flow, _getindex(x.u, ii), pars, _getindex(dx.u, ii), sh.ds[ii] * T)
-            _copyto!(_getindex(out.u, ii), tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* (sh.ds[ii] * dT) .- _getindex(dx.u, ip1))
-        end
-    else
-        error("Not implemented yet. Try using AbstractVectors instead")
-    end
-
-    # add constraint
-    out.p = sh.section(_getindex(x.u, 1), T, _getindex(dx.u, 1), dT)
+    _setperiod!(out, sh.section(_getindex(xc, 1), T, _getindex(dxc, 1), dT))
     return out
 end
 
