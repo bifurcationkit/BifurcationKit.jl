@@ -97,11 +97,11 @@ br_po = @time continuation(
     plot = true,
     callback_newton = BK.cbMaxNorm(1e2),
     plot_solution = (x, p; iter, state, k...) -> begin
-        xtt = get_periodic_orbit(p.prob, x, getparams(iter, state))
+        xtt = get_periodic_orbit(iter, state)
         heatmap!(1:n, xtt.t, xtt.u'; ylabel="time", color=:viridis, k...)
         plot!(br, subplot=1)
     end,
-    record_from_solution = (x, p; iter, state, k...) -> (max = maximum(x[1:end-1]), period = getperiod(p.prob, x, getparams(iter, state))),
+    record_from_solution = (x, p; iter, state, k...) -> (max = maximum(x[1:end-1]), period = getperiod(iter, state)),
     normC = norminf)
 
 plot(br, br_po, label = "")
@@ -121,11 +121,11 @@ br_po_pd = @time continuation(
     plot = true,
     callback_newton = BK.cbMaxNorm(1e2),
     plot_solution = (x, p; iter, state, k...) -> begin
-        xtt = get_periodic_orbit(p.prob, x, getparams(iter, state))
+        xtt = get_periodic_orbit(iter, state)
         heatmap!(1:n, xtt.t, xtt.u'; ylabel="time", color=:viridis, k...)
         plot!(br, br_po, subplot=1)
     end,
-    record_from_solution = (x, p; iter, state, k...) -> (max = maximum(x[1:end-1]), period = getperiod(p.prob, x, getparams(iter, state))),
+    record_from_solution = (x, p; iter, state, k...) -> (max = maximum(x[1:end-1]), period = getperiod(iter, state)),
     normC = norminf)
 
 plot(br, br_po, br_po_pd, label = "")
@@ -177,7 +177,7 @@ br_po_sh = @time continuation(probSh, outposh.u, PALC(), optcontpo;
         (BK.haseigenvalues(contResult) && Base.display(contResult.eig[end].eigenvals) ;true),
     plot_solution = (x, p; iter, state, k...) -> BK.plot_periodic_shooting!(x[1:end-1], 1; k...),
     record_from_solution = (x, p; iter, state, k...) -> begin
-            xtt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+            xtt = BK.get_periodic_orbit(iter, state)
             maximum(xtt[1,:])
     end,
 )
@@ -237,7 +237,7 @@ br_po_sh_pd = @time continuation(deepcopy(outposh_pd.prob.disc), outposh_pd.u, P
         # (Base.display(contResult.eig[end].eigenvals) ;println("--> T = ", z.u[end]);true),
     plot_solution = (x, p; iter, state, k...) -> (BK.plot_periodic_shooting!(x[1:end-1], 1; k...); plot!(br_po_sh; subplot=1, legend=false)),
     record_from_solution = (x, p; iter, state, k...) -> begin
-            xtt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+            xtt = BK.get_periodic_orbit(iter, state)
             maximum(xtt[1,:])
     end,
     normC = norminf)
@@ -274,7 +274,7 @@ br_po = @time continuation(
         (BK.haseigenvalues(contResult) && Base.display(contResult.eig[end].eigenvals) ;true),
     plot_solution = (x, p; iter, state, k...) -> (BK.plot_periodic_shooting!(x[1:end-1], 1; k...);plot!(br, subplot=1)),
     record_from_solution = (x, p; iter, state, k...) -> begin
-            xtt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+            xtt = BK.get_periodic_orbit(iter, state)
             maximum(xtt[1,:])
     end,
     normC = norminf)
@@ -294,12 +294,12 @@ br_po_pd = BK.continuation(deepcopy(br_po), 1, setproperties(br_po.contparams, d
     # for aBS from period doubling, we double the sections
     linear_algo = MatrixFreeBLS(@set ls.N = 2probPO.M*n+2),
     plot_solution = (x, p; iter, state, k...) -> begin
-        outt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+        outt = BK.get_periodic_orbit(iter, state)
         heatmap!(outt[:,:]'; color = :viridis, subplot = 3)
         plot!(br_po; legend=false, subplot=1)
     end,
     record_from_solution = (x, p; iter, state, k...) -> begin
-            xtt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+            xtt = BK.get_periodic_orbit(iter, state)
             maximum(xtt[1,:])
     end,
     normC = norminf
@@ -326,7 +326,7 @@ br_po_pdcodim2 = @time continuation(
         (BK.haseigenvalues(contResult) && Base.display(contResult.eig[end].eigenvals) ;true),
     plot_solution = (x, p; iter, state, k...) -> (BK.plot_periodic_shooting!(x[1:end-1], 1; k...);plot!(br, subplot=1)),
     record_from_solution = (x, p; iter, state, k...) -> begin
-            xtt = BK.get_periodic_orbit(p.prob, x, getparams(iter, state))
+            xtt = BK.get_periodic_orbit(iter, state)
             maximum(xtt[1,:])
     end,
     normC = norminf)

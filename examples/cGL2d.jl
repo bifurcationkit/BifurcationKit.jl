@@ -244,8 +244,8 @@ br_po = @time continuation(poTrapMF, outpo_f.u, PALC(), opts_po_cont;
         verbosity = 3,
         plot = true,
         plot_solution = (x, p;kwargs...) -> BK.plot_periodic_potrap(x, M, Nx, Ny; ratio = 2, kwargs...),
-        record_from_solution = (u, p; k...) -> begin
-                solpo = BK.get_periodic_orbit(p.prob, u, nothing)
+        record_from_solution = (u, p; iter, state, k...) -> begin
+                solpo = BK.get_periodic_orbit(iter, state)
                 maximum(solpo.u)
         end,
         normC = norminf)
@@ -267,8 +267,8 @@ br_po = continuation(
     finalise_solution = (z, tau, step, contResult; k...) ->
     (BK.haseigenvalues(contResult) && Base.display(contResult.eig[end].eigenvals) ;true),
     plot_solution = (x, p; kwargs...) -> BK.plot_periodic_potrap(x, M, Nx, Ny; ratio = 2, kwargs...),
-    record_from_solution = (u, p; k...) -> begin
-                solpo = BK.get_periodic_orbit(p.prob, u, nothing)
+    record_from_solution = (u, p; iter, state, k...) -> begin
+                solpo = BK.get_periodic_orbit(iter, state)
                 maximum(solpo.u)
         end,
     normC = norminf)

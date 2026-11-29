@@ -135,7 +135,7 @@ plot(br_hopf)
 ####################################################################################################
 # automatic branch switching from Hopf point
 function plotPO(x,p; state, iter, k...)
-    sol = BK.get_periodic_orbit(p.prob, x, BK.getparams(iter, state))
+    sol = BK.get_periodic_orbit(iter, state)
     heatmap!(1:n, sol.t, (sol.u[1:n,:])'; color = :viridis, k...)
 end
 

@@ -31,7 +31,7 @@ plot(br)
 ####################################################################################################
 # periodic orbits
 @views function plotSolution(x, p; state, iter, k...)
-    xtt = BK.get_periodic_orbit(p.prob, x, BK.getparams(iter, state))
+    xtt = BK.get_periodic_orbit(iter, state)
     plot!(xtt.t, xtt[1,:]; label = "", k...)
     plot!(xtt.t, xtt[2,:]; label = "", k...)
     plot!(xtt.t, xtt[3,:]; label = "", k...)
@@ -40,7 +40,7 @@ plot(br)
 end
 
 @views function plotSolution(ax, x, p; ax1 = nothing, state, iter, k...)
-    xtt = BK.get_periodic_orbit(p.prob, x, BK.getparams(iter, state))
+    xtt = BK.get_periodic_orbit(iter, state)
     lines!(ax1, br)
     lines!(ax, xtt.t, xtt[1,:]; k...)
     lines!(ax, xtt.t, xtt[2,:]; k...)
@@ -49,10 +49,10 @@ end
 end
 
 @views function record_from_solution_po(x, p; iter, state, k...)
-    xtt = BK.get_periodic_orbit(p.prob, x, BK.getparams(iter, state))
+    xtt = BK.get_periodic_orbit(iter, state)
     return (max = maximum(xtt[1,:]),
             min = minimum(xtt[1,:]),
-            period = getperiod(p.prob, x, @set par_com.q2 = p.p))
+            period = getperiod(iter, state))
 end
 
 args_po = (    record_from_solution = record_from_solution_po,

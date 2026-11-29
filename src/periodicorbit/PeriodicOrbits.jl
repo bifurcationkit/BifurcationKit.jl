@@ -48,7 +48,38 @@ _set_params_in_po(pb::AbstractShootingDiscretization, pars) = (@set pb.par = par
 
 # function to extract trajectories from branch
 get_periodic_orbit(prob::AbstractWrapperPeriodicOrbitProblem, u, p) = get_periodic_orbit(get_discretization(prob), u, p)
-get_periodic_orbit(br::AbstractBranchResult, ind::Int) = get_periodic_orbit(getprob(br), br.sol[ind].x, setparam(br, br.sol[ind].p))
+
+# unwrap the saved periodic orbit solution for minimally augmented problems
+_unwrap_po_from_ma(::AbstractBifurcationProblem, sol) = sol
+_unwrap_po_from_ma(::AbstractMABifurcationProblem, sol) = get_solution(sol)
+
+function get_periodic_orbit(br::AbstractBranchResult, ind::Int)
+    prob = deepcopy(get_wrap_po(getprob(br)))
+    sol  = _unwrap_po_from_ma(getprob(br), get_solx(br, ind))
+    pars = getparams(br, ind)
+    restore_problem!(prob, sol, pars)
+    return get_periodic_orbit(prob, saved_solution(sol), pars)
+end
+
+# current periodic orbit vector, used to compute the period and the orbit
+_po_current_x(::AbstractBifurcationProblem, iter, state) = getx(state)
+_po_current_x(::AbstractMABifurcationProblem, iter, state) = getvec(getx(state), get_formulation(getprob(iter)))
+
+const _POContKind = Union{PeriodicOrbitCont, AbstractTwoParamPeriodicOrbitCont}
+
+"""
+$(TYPEDSIGNATURES)
+
+Compute the periodic orbit at the current continuation `state`, using the current mesh.
+"""
+get_periodic_orbit(iter::ContIterable{ <: _POContKind}, state::AbstractContinuationState) = get_periodic_orbit(getprob(iter), _po_current_x(getprob(iter), iter, state), getparams(iter, state))
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the period of the periodic orbit at the current continuation `state`.
+"""
+getperiod(iter::ContIterable{ <: _POContKind}, state::AbstractContinuationState) = getperiod(getprob(iter), _po_current_x(getprob(iter), iter, state), getparams(iter, state))
 
 @inline has_hessian(::PeriodicOrbitFunctionalSh) = true
 

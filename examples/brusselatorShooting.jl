@@ -316,7 +316,7 @@ br_po = continuation(
     linear_algo = MatrixFreeBLS(@set ls.N = (2n-1)*Mt+1),
     ampfactor = 1.0, δp = 0.005,
     verbosity = 3,    plot = true,
-    record_from_solution = (x, p;  k...) -> (period = getperiod(p.prob, x, p.p),),
+    record_from_solution = (x, p; iter, state, k...) -> (period = getperiod(iter, state),),
     finalise_solution = (z, tau, step, contResult; k...) -> begin
         BK.haseigenvalues(contResult) && Base.display(contResult.eig[end].eigenvals)
         return true
@@ -332,7 +332,7 @@ br_po2 = continuation(deepcopy(br_po), 1, setproperties(br_po.contparams, detect
     use_normal_form = false,
     # usedeflation = true,
     linear_algo = MatrixFreeBLS(@set ls.N = (2n-1)*Mt+1),
-    record_from_solution = (x, p) -> (period = getperiod(p.prob, x, p.p),),
+    record_from_solution = (x, p; iter, state) -> (period = getperiod(iter, state),),
     plot_solution = (x, p; kwargs...) -> begin
         BK.plot_periodic_shooting!(x[1:end-1], Mt; kwargs...)
         plot!(br_po; subplot = 1)

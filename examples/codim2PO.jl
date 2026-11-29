@@ -34,27 +34,27 @@ prob_de = ODE.ODEProblem(Pop!, sol.u[end], (0,5), par_pop, reltol = 1e-8, abstol
 sol = ODE.solve(prob_de, ODE.Rodas5())
 plot(sol)
 ################################################################################
-function recordFromSolution(x, p; k...)
-    xtt = BK.get_periodic_orbit(p.prob, x, p.p)
+function recordFromSolution(x, p; iter, state, k...)
+    xtt = BK.get_periodic_orbit(iter, state)
     _max = maximum(xtt[1,:])
     _min = minimum(xtt[1,:])
     return (max = _max,
             min = _min,
             amplitude = _max - _min,
-            period = getperiod(p.prob, x, p.p))
+            period = getperiod(iter, state))
 end
 
-function plotSolution(X, p; k...)
+function plotSolution(X, p; iter, state, k...)
     x =  X
-    xtt = BK.get_periodic_orbit(p.prob, x, p.p)
+    xtt = BK.get_periodic_orbit(iter, state)
     plot!(xtt.t, xtt[1,:]; label = "x", k...)
     plot!(xtt.t, xtt[2,:]; label = "y", k...)
     # plot!(br; subplot = 1, putspecialptlegend = false)
 end
 
-function plotSolution(ax, X, p; k...)
+function plotSolution(ax, X, p; iter, state, k...)
     x = X #isa BorderedArray ? X.u : X
-    xtt = BK.get_periodic_orbit(p.prob, x, p.p)
+    xtt = BK.get_periodic_orbit(iter, state)
     lines!(ax, xtt.t, xtt[1,:]; label = "x")
     lines!(ax, xtt.t, xtt[2,:]; label = "y")
     axislegend(ax)

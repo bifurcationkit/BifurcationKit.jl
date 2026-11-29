@@ -37,15 +37,14 @@ prob_de = ODEProblem(Pop!, sol.u[end], (0,5.), par_pop, reltol = 1e-10, abstol =
 sol = OrdinaryDiffEq.solve(prob_de, Rodas5())
 plot(sol)
 ################################################################################
-argspo = (record_from_solution = (x, p; k...) -> begin
-        xtt = BK.get_periodic_orbit(p.prob, x, set(getparams(p.prob), BK.getlens(p.prob), p.p))
+argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
+        xtt = BK.get_periodic_orbit(iter, state)
         return (max = maximum(xtt[1,:]),
                 min = minimum(xtt[1,:]),
-                period = getperiod(p.prob, x, set(getparams(p.prob), BK.getlens(p.prob), p.p)))
+                period = getperiod(iter, state))
     end,
-    plot_solution = (X, p; k...) -> begin
-        x = X isa BorderedArray ? X.u : X
-        xtt = BK.get_periodic_orbit(p.prob, x, set(getparams(p.prob), BK.getlens(p.prob), p.p))
+    plot_solution = (X, p; iter, state, k...) -> begin
+        xtt = BK.get_periodic_orbit(iter, state)
         plot!(xtt.t, xtt[1,:]; label = "x", k...)
         plot!(xtt.t, xtt[2,:]; label = "y", k...)
         # plot!(br; subplot = 1, putspecialptlegend = false)
