@@ -197,7 +197,7 @@ end
 
 function evolve(fl::FlowDE{T1,T2,Tjac,T3}, ::Val{:SerialdFlow}, x::AbstractArray, pars, dx, tm; δ = convert(eltype(x), getdelta(fl)), kw...) where {T1 <: ODEProblem, T2, Tjac, T3}
     if T3 === Nothing
-        return _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob, fl.alg; δ = δ, fl.kwargsDE..., kw...)
+        return _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob, fl.alg; δ, fl.kwargsDE..., kw...)
     else # monodromy based on stacked system [vf, jvp(vf)]
         return _dflow_jvp_serial(x, pars, dx, tm, fl.odeprob_mono, fl.alg_mono; fl.kwargsDE..., kw...)
     end
@@ -208,7 +208,7 @@ function evolve(fl::FlowDE{T1}, ::Val{:SerialdFlow}, x::AbstractArray, pars, dx,
 end
 
 function evolve(fl::FlowDE{T1, T2, Tjac, Nothing, T4, T5, T6}, ::Val{:SerialdFlow}, x::AbstractArray, pars, dx, tm; δ = convert(eltype(x), getdelta(fl)), kw...) where {T1 <: EnsembleProblem,T2,T4,T5,T6, Tjac}
-    _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob.prob, fl.alg; δ = δ, fl.kwargsDE..., kw...)
+    _dflow_finitediff_serial(x, pars, dx, tm, fl.odeprob.prob, fl.alg; δ, fl.kwargsDE..., kw...)
 end
 
 R01(fl::FlowDE, x, pars, tΣ, lens, p₀) = fl.R01(x, pars, tΣ, lens, p₀)

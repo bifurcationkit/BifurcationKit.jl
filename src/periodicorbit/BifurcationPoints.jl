@@ -52,6 +52,18 @@ function Base.show(io::IO, bp::PitchforkPO)
     printstyled(io, typeof(bp.prob).name.name, "\n", bold = true)
 end
 
+function Base.show(io::IO, bp::TranscriticalPO)
+    if !bp.prm && bp.nf isa BranchPoint &&
+        bp.nf.nf isa NamedTuple && haskey(bp.nf.nf, :c01)
+        return _show_po_iooss(io, bp, type(bp))
+    end
+    printstyled(io, type(bp), color=:cyan, bold = true)
+    println(io, " bifurcation point of periodic orbit")
+    println(io, "├─ Period = ", abs(bp.T))
+    print(io, "├─ Problem: ")
+    printstyled(io, typeof(bp.prob).name.name, "\n", bold = true)
+end
+
 function Base.show(io::IO, pd::PeriodDoublingPO)
     printstyled(io, "Period-Doubling", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit")

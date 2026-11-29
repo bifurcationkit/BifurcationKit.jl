@@ -87,22 +87,21 @@ function _R1_normal_form_prm_coll(powrap, br, ind_bif;
                                   verbose = false,
                                   lens = getlens(br),
                                   Teigvec = _getvectortype(br),
-                                  δ = nothing,
+                                  δ = getdelta(powrap),
                                   kwargs_nf...)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
 
     optn = get_newton_options(br)
-    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
     r1 = R1_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
 
     ζ0, ζ1 = r1.ζ
     ζ★0, ζ★1 = r1.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_bls_for_prm(dΠ, r01₁, ζ1, ζ★1)
     Ψ₂ = _solve_shifted_bls_for_prm(dΠ, r01₂, ζ1, ζ★1)
@@ -119,7 +118,7 @@ function _R2_normal_form_prm_coll(powrap, br, ind_bif;
                                   verbose = false,
                                   lens = getlens(br),
                                   Teigvec = _getvectortype(br),
-                                  δ = nothing,
+                                  δ = getdelta(powrap),
                                   ls = DefaultLS(),
                                   bls = MatrixBLS(),
                                   bls_adjoint = bls,
@@ -128,16 +127,15 @@ function _R2_normal_form_prm_coll(powrap, br, ind_bif;
     restore_problem!(powrap, saved, parbif)
 
     optn = get_newton_options(br)
-    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
     r2 = R2_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, bls, bls_adjoint)
 
     ζ0, ζ1 = r2.ζ
     ζ★0, ζ★1 = r2.ζ★
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -154,16 +152,15 @@ function _R3_normal_form_prm_coll(powrap, br, ind_bif;
                                   verbose = false,
                                   lens = getlens(br),
                                   Teigvec = _getvectortype(br),
-                                  δ = nothing,
+                                  δ = getdelta(powrap),
                                   ls = DefaultLS(),
                                   kwargs_nf...)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
 
     optn = get_newton_options(br)
-    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
     F = LA.eigen(dΠ)
     ind = argmin(abs.(F.values .- cis(2π / 3)))
@@ -176,7 +173,7 @@ function _R3_normal_form_prm_coll(powrap, br, ind_bif;
     r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -194,16 +191,15 @@ function _R4_normal_form_prm_coll(powrap, br, ind_bif;
                                   verbose = false,
                                   lens = getlens(br),
                                   Teigvec = _getvectortype(br),
-                                  δ = nothing,
+                                  δ = getdelta(powrap),
                                   ls = DefaultLS(),
                                   kwargs_nf...)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
 
     optn = get_newton_options(br)
-    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
     F = LA.eigen(dΠ)
     ind = argmin(abs.(F.values .- im))
@@ -216,7 +212,7 @@ function _R4_normal_form_prm_coll(powrap, br, ind_bif;
     r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)
@@ -234,16 +230,15 @@ function _GPD_normal_form_prm_coll(powrap, br, ind_bif;
                                    verbose = false,
                                    lens = getlens(br),
                                    Teigvec = _getvectortype(br),
-                                   δ = nothing,
+                                   δ = getdelta(powrap),
                                    ls = DefaultLS(),
                                    kwargs_nf...)
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
 
     optn = get_newton_options(br)
-    δ1 = δ === nothing ? getdelta(powrap) : δ
 
-    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ = δ1, verbose)
+    (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
     F = LA.eigen(dΠ)
     ind = argmin(abs.(F.values .+ 1))
@@ -256,7 +251,7 @@ function _GPD_normal_form_prm_coll(powrap, br, ind_bif;
     gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ζ, ζ★, ls; verbose)
 
     lens1, lens2 = get_lenses(br)
-    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ1; JΠ)
+    (; r01₁, r01₂, R11₁, R11₂) = _prm_unfolding_data(Π, xₛ, parbif, lens1, lens2, δ; JΠ)
     R2(dx1, dx2) = d2Π(xₛ, parbif, dx1, dx2)
     Ψ₁ = _solve_shifted_ls_for_prm(dΠ, r01₁, ls)
     Ψ₂ = _solve_shifted_ls_for_prm(dΠ, r01₂, ls)

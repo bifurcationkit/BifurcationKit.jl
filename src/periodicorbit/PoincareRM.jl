@@ -11,7 +11,7 @@ If the state space is of size `Nₓ x N𝕪`, then we can evaluate the map as `�
 $(TYPEDFIELDS)
 """
 struct PoincaréMap{Tp, Tpo, Ts <: AbstractSection, To}
-    "periodic orbit problem."
+    "Periodic orbit problem."
     probpo::Tp
     "Periodic orbit."
     po::Tpo
@@ -74,7 +74,7 @@ $(TYPEDSIGNATURES)
 Evaluate the Poincaré return map functional for a shooting-based periodic orbit discretization.
 Returns the residual vector: the differences between consecutive time slices after flow integration, and the section condition at the final point.
 """
-function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, par, x₁)
+@views function poincaré_functional(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, par, x₁)
     sh = get_discretization(Π.probpo)
 
     M = get_mesh_size(Π)
@@ -137,7 +137,7 @@ function _solve(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh}, xₛ, par)
     x₀ = Π.po[N+1:end] # careful! Don't use views otherwise Π.po is overwritten
     x₀[end] = sh.ds[end]
     mapΠ(x, p) = poincaré_functional(Π, x, p, xₛ)
-    ## TODO needs a jacobian
+    # TODO needs a jacobian
     probΠ = BifurcationProblem(mapΠ,
                                 x₀,
                                 par)
@@ -324,7 +324,7 @@ function jacobian(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x::AbstractV
 
     Πx, tΣ = Π(x, pars)
     Fx = _vector_field_prm(disc, Πx, pars)
-    # monodromy matrix
+
     N = length(x)
     𝒯p = promote_type(𝒯, typeof(_get(pars, getlens(disc))))
     Mono = zeros(𝒯p, N, N)
@@ -350,7 +350,7 @@ function d2F(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, pars, h₁, h�
 
     Πx, tΣ = Π(x, pars)
     Fx = _vector_field_prm(disc, Πx, pars)
-    ∂Πh2, ∂th2 = d1F(Π, x, pars, h₂) # not good, we recompute a lot
+    ∂Πh2, ∂th2 = d1F(Π, x, pars, h₂) # TODO: not good, we recompute a lot
 
     ∂ϕ(z,h) = _evolve_flow_prm(Π, Val(:SerialdFlow), z, pars, h, tΣ).du
     ∂2ϕ(z,h1,h2) = _R20_evolve_flow_prm(Π, z, pars, h1, h2, tΣ)

@@ -525,9 +525,12 @@ function branch_normal_form_iooss(pbwrap::PeriodicOrbitFunctionalColl,
     verbose && println("├─ a20 = ", a20)
     verbose && println("└─ c3 = ", c3)
 
-    nf = (; a01, a11, a20, α, c01, c11, c2, c3,
+    a02 = missing
+    nf = (; a01, a02, a11, a20, α, 
+            c01, c11, c2, c3,
             h01, h11, h20, h30, h01g, h11g, h20g, h30g,
-            v1 = v₁, v0 = v₀, vdot = vdotg, p0 = p₀, p1 = p₁)
+            v1 = v₁, v0 = v₀, vdot = vdotg, 
+            p0 = p₀, p1 = p₁)
 
     bp0 = @set bp0.nf = nf
     if max(abs(c01), abs(c11)) > 1e-10
@@ -1140,6 +1143,62 @@ function neimark_sacker_normal_form(pbwrap::PeriodicOrbitFunctionalColl,
     end
     # method based on Iooss method
     neimark_sacker_normal_form_iooss(pbwrap, ns0)
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Build a `BifurcationProblem` for the Poincaré return map of a collocation-based
+periodic orbit, together with the finite-difference derivatives needed by the
+codim 2 normal forms.
+
+Returns a named tuple with fields `Π`, `xₛ`, `dΠ`, `d1Π` … `d5Π`, `JΠ`,
+`probΠ`, `period`, `coll` and `N`.
+"""
+function _make_prm_problem_from_coll(pbwrap, x0, pars, lens, optn;
+                                     δ = getdelta(pbwrap),
+                                     verbose = false)
+    coll = get_discretization(pbwrap)
+    N, m, Ntst = size(coll)
+    𝒯 = eltype(coll)
+    period = getperiod(coll, x0, pars)
+
+    Π = PoincareMap(pbwrap, x0, pars, optn)
+    xₛ = x0[1:N]
+
+    dΠ = finite_differences(x -> Π(x, pars).u, xₛ)
+
+    δ1 = convert(𝒯, δ)
+    δ2 = sqrt(δ1)
+    δ3 = δ1^(1/3)
+    δ4 = δ1^(1/4)
+    δ5 = δ1^(1/5)
+
+    d1Π(x, p, dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
+    d2Π(x, p, dx1, dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
+    d3Π(x, p, dx1, dx2, dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
+    d4Π(x, p, dx1, dx2, dx3, dx4) = (d3Π(x .+ δ4 .* dx4, p, dx1, dx2, dx3) .- d3Π(x .- δ4 .* dx4, p, dx1, dx2, dx3)) ./ (2δ4)
+    d5Π(x, p, dx1, dx2, dx3, dx4, dx5) = (d4Π(x .+ δ5 .* dx5, p, dx1, dx2, dx3, dx4) .- d4Π(x .- δ5 .* dx5, p, dx1, dx2, dx3, dx4)) ./ (2δ5)
+    JΠ(x, p) = finite_differences(z -> Π(z, p).u, x)
+
+    probΠ = BifurcationProblem(
+        (x, p) -> Π(x, p).u,
+        xₛ, pars, lens;
+        jvp = d1Π,
+        J = JΠ,
+        d2F = d2Π,
+        d3F = d3Π,
+        R40 = d4Π,
+        R50 = d5Π,
+        R01 = FiniteDifferences(),
+        R02 = FiniteDifferences(),
+        R11 = FiniteDifferences(),
+    )
+
+    _nrm = norminf(Π(xₛ, pars).u - xₛ)
+    verbose && _nrm > 1e-12 && @warn "[PRM collocation] residual = $_nrm"
+
+    return (; Π, xₛ, dΠ, d1Π, d2Π, d3Π, d4Π, d5Π, JΠ, probΠ, period, coll, N)
 end
 
 function neimark_sacker_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
