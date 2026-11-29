@@ -229,21 +229,25 @@ function Base.show(io::IO, bp::FoldNSPO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "Fold-NS", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
-    if ~isnothing(bp.nf) && bp.prm
-        println(io, "├─ Normal form (Poincaré return map):")
-        println(io, "├       x ─▶ x + β₁ + a⋅x² + b⋅|z|² + c⋅x³")
-        println(io, "├       z ─▶ e^{iθ}⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)")
-        println(io, "├─── s = ", bp.nf.s)
-        println(io, "├─── a = ", bp.nf.a)
-        println(io, "├─── b = ", bp.nf.b)
-        println(io, "├─── c = ", bp.nf.c)
-        println(io, "├─── β₁ = β₁₁⋅δp₁ + β₁₂⋅δp₂,  (β₁₁, β₁₂) = ", bp.nf.β1)
-        println(io, "├─── β₂ = β₂₁⋅δp₁ + β₂₂⋅δp₂,  (β₂₁, β₂₂) = ", bp.nf.β2)
+    if ~isnothing(bp.nf)
+        if haskey(bp.nf, :θ)
+            println(io, "├─ Normal form (Poincaré return map):")
+            println(io, "├       x ─▶ x + β₁ + a⋅x² + b⋅|z|² + c⋅x³")
+            println(io, "├       z ─▶ e^{iθ}⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)")
+            println(io, "├─── θ = ", bp.nf.θ)
+        end
+        if haskey(bp.nf, :s)
+            println(io, "├─── s = ", bp.nf.s)
+            println(io, "├─── a = ", bp.nf.a)
+            println(io, "├─── b = ", bp.nf.b)
+            println(io, "├─── c = ", bp.nf.c)
+            println(io, "├─── β₁ = β₁₁⋅δp₁ + β₁₂⋅δp₂,  (β₁₁, β₁₂) = ", bp.nf.β1)
+            println(io, "├─── β₂ = β₂₁⋅δp₁ + β₂₂⋅δp₂,  (β₂₁, β₂₂) = ", bp.nf.β2)
+        end
     end
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end
@@ -252,21 +256,45 @@ function Base.show(io::IO, bp::PDNSPO)
     lens1, lens2 = bp.lens
     p1 = _get(bp.params, lens1)
     p2 = _get(bp.params, lens2)
-    type = typeof(bp).name.name
     printstyled(io, "PD-NS", color=:cyan, bold = true)
     println(io, " bifurcation point of periodic orbit ")
     println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
     println(io, "├─ Period = ", abs(bp.T))
-    if ~isnothing(bp.nf) && bp.prm
+    if ~isnothing(bp.nf)
+        if haskey(bp.nf, :θ)
+            println(io, "├─ Normal form (Poincaré return map):")
+            println(io, "├       x ─▶ (-1+μ₁)⋅x + a⋅x³ + b⋅x⋅|z|²")
+            println(io, "├       z ─▶ e^{iθ}⋅(1+μ₂)⋅z + c⋅x²⋅z + d⋅z⋅|z|²")
+            println(io, "├─── θ = ", bp.nf.θ)
+        end
+        if haskey(bp.nf, :a)
+            println(io, "├─── a = ", bp.nf.a)
+            println(io, "├─── b = ", bp.nf.b)
+            println(io, "├─── c = ", bp.nf.c)
+            println(io, "├─── d = ", bp.nf.d)
+            println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
+            println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
+        end
+    end
+    println(io, "└─ Problem : ", typeof(bp.prob).name.name)
+end
+
+function Base.show(io::IO, bp::NSNSPO)
+    lens1, lens2 = bp.lens
+    p1 = _get(bp.params, lens1)
+    p2 = _get(bp.params, lens2)
+    printstyled(io, "Double Neimark-Sacker", color=:cyan, bold = true)
+    println(io, " bifurcation point of periodic orbit ")
+    println(io, "├─ ", get_lens_symbol(lens1, lens2)," ≈ ($p1, $p2)")
+    println(io, "├─ Period = ", abs(bp.T))
+    if ~isnothing(bp.nf)
         println(io, "├─ Normal form (Poincaré return map):")
-        println(io, "├       x ─▶ (-1+μ₁)⋅x + a⋅x³ + b⋅x⋅|z|²")
-        println(io, "├       z ─▶ e^{iθ}⋅(1+μ₂)⋅z + c⋅x²⋅z + d⋅z⋅|z|²")
-        println(io, "├─── a = ", bp.nf.a)
-        println(io, "├─── b = ", bp.nf.b)
-        println(io, "├─── c = ", bp.nf.c)
-        println(io, "├─── d = ", bp.nf.d)
-        println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
-        println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
+        println(io, "├       z₁ ─▶ e^{iθ₁}⋅z₁⋅(...)")
+        println(io, "├       z₂ ─▶ e^{iθ₂}⋅z₂⋅(...)")
+        println(io, "├─── θ₁ = ", bp.nf.θ1)
+        println(io, "├─── θ₂ = ", bp.nf.θ2)
+        println(io, "├─── λ₁ = ", bp.nf.λ1)
+        println(io, "├─── λ₂ = ", bp.nf.λ2)
     end
     println(io, "└─ Problem : ", typeof(bp.prob).name.name)
 end

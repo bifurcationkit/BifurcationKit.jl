@@ -183,7 +183,8 @@ struct MASolutionFreq{𝒯1, 𝒯2} <: AbstractMASolution
 end
 
 save_solution(𝐏𝐛::AbstractMABifurcationProblem, x, p) = save_solution(get_formulation(𝐏𝐛), x, p)
-get_frequency(sol::MASolutionFreq, ::AbstractMinimallyAugmentedFormulation_Hopf_NS) = sol.ω
+get_frequency(sol::MASolutionFreq) = sol.ω
+get_frequency(sol::MASolutionFreq, ::AbstractMinimallyAugmentedFormulation_Hopf_NS) = get_frequency(sol)
 @inline getvec(sol::AbstractMASolution, 𝐌𝐚::AbstractMinimallyAugmentedFormulation_Fold_PD) = getvec(sol.x, 𝐌𝐚)
 @inline getvec(sol::AbstractMASolution, 𝐌𝐚::AbstractMinimallyAugmentedFormulation_Hopf_NS) = getvec(sol.x, 𝐌𝐚)
 @inline get_solution(sol::AbstractMASolution) = sol.x

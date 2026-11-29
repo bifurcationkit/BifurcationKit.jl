@@ -1054,7 +1054,7 @@ end
 # the frequency of the Hopf pair is stored in the special point when the Zero-Hopf / Hopf-Hopf
 # point was detected during a Hopf curve continuation, it is not available otherwise
 _get_frequency(x) = nothing
-_get_frequency(x::MASolutionFreq) = x.ω
+_get_frequency(x::MASolutionFreq) = get_frequency(x)
 
 # frequency ω₁ of the imaginary pair ±iω₁ at a Zero-Hopf point, i.e. the eigenvalue(s)
 # closest to the imaginary axis, excluding the null eigenvalue

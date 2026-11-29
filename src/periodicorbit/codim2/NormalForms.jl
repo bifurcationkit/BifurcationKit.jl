@@ -29,7 +29,7 @@ function get_normal_form(prob::AbstractBifurcationProblem,
                         k...
                     ) where {detailed_type}
     bifpt = br.specialpoint[id_bif]
-    if (bifpt.type in (:endpoint,)) || ~(bifpt.type in (:cusp, :R1, :R2, :R3, :R4, :gpd, :ch, :foldNS, :foldpd, :foldFlip, :pdNS, :nsns))
+    if (bifpt.type in (:endpoint,)) || ~(bifpt.type in (:cusp, :R1, :R2, :R3, :R4, :gpd, :ch, :foldNS, :foldpd, :pdNS, :nsns))
         error("Normal form for $(bifpt.type) not implemented")
     end
 
@@ -52,7 +52,7 @@ function get_normal_form(prob::AbstractBifurcationProblem,
         return ChencinerPO_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
     elseif bifpt.type == :foldNS
         return FoldNS_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
-    elseif bifpt.type in (:foldpd, :foldFlip)
+    elseif bifpt.type == :foldpd
         return FoldPD_normal_form(prob, br, id_bif; kwargs_nf..., autodiff)
     elseif bifpt.type == :pdNS
         return PDNS_normal_form(prob, br, id_bif; kwargs_nf..., autodiff, ls)
@@ -77,15 +77,12 @@ for (op, nfop) in ((:CuspPO, :CuspPO), (:R1PO, :R1), (:R2PO, :R2), (:R3PO, :R3),
     end
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# Spectral data of the Poincaré return map used by the fold-NS, PD-NS and NS-NS normal
-# forms, both for the detailed and the simplified (`detailed = Val(false)`) normal forms.
-
 """
 $(TYPEDSIGNATURES)
 
 [Internal] Jacobian of the Poincaré return map of a collocation periodic orbit.
 """
-function _codim2_po_prm_jacobian(powrap::PeriodicOrbitFunctionalColl, br, x0, parbif;
+function _codim2_po_jacobian_prm(powrap::PeriodicOrbitFunctionalColl, br, x0, parbif;
                                  δ = getdelta(powrap), verbose = false)
     optn = get_newton_options(br)
     return _make_prm_problem_from_coll(powrap, x0, parbif, getlens(br), optn; δ, verbose)
@@ -96,7 +93,7 @@ $(TYPEDSIGNATURES)
 
 [Internal] Jacobian of the Poincaré return map of a shooting periodic orbit.
 """
-function _codim2_po_prm_jacobian(powrap::PeriodicOrbitFunctionalSh, br, x0, parbif; kwargs...)
+function _codim2_po_jacobian_prm(powrap::PeriodicOrbitFunctionalSh, br, x0, parbif; kwargs...)
     optn = get_newton_options(br)
     sh = get_discretization(powrap)
     Π = PoincareMap(powrap, x0, parbif, optn)
@@ -107,7 +104,7 @@ function _codim2_po_prm_jacobian(powrap::PeriodicOrbitFunctionalSh, br, x0, parb
     return (; dΠ, xₛ, Π)
 end
 
-function _po_ns_frequency(dΠ)
+function _ns_freq_from_eigen(dΠ)
     λs = Complex.(LA.eigvals(dΠ))
     inds = findall(λ -> abs(imag(λ)) > 1e-6, λs)
     isempty(inds) && error("Could not find a complex eigenpair for the Neimark-Sacker normal form.")
@@ -889,8 +886,8 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
         R01 = FiniteDifferences(),
     )
 
-    # normal form of the fold-flip bifurcation of the Poincaré return map
-    ff = FoldFlip_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+    # normal form of the fold-period-doubling bifurcation of the Poincaré return map
+    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
 
     # unfolding: x ─▶ μ₁ + (1+μ₂)⋅x + ..., y ─▶ -y + x⋅y
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
@@ -924,6 +921,14 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     sh = get_discretization(powrap)
     period = getperiod(sh, x0, parbif)
 
+    bifpt = br.specialpoint[ind_bif]
+    θ0 = _stored_ns_frequency(bifpt.x)
+
+    if ~detailed_type && !isnothing(θ0)
+        verbose && println("[FoldNS] using the NS frequency stored in the branch: θ = ", θ0)
+        return FoldNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ = θ0), powrap, true)
+    end
+
     # Poincaré return map, the section is on the first time slice
     optn = get_newton_options(br)
     Π = PoincareMap(powrap, x0, parbif, optn)
@@ -935,7 +940,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     dΠ = jacobian(Π, xₛ, parbif)
 
     if ~detailed_type
-        θ = _po_ns_frequency(dΠ)
+        θ = _ns_freq_from_eigen(dΠ)
         return FoldNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
     end
 
@@ -966,7 +971,9 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     dλ₂ = LA.dot(ζ★, R11₂(ζ) .+ R2(ζ, Ψ₂))
     β2 = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))
 
-    return FoldNSPO(x0, period, parbif, get_lenses(br), fn.ζ, fn.ζ★, (; fn.nf..., β1 = (β11, β12), β2), powrap, true)
+    θfin = isnothing(θ0) ? fn.nf.θ : θ0
+    nf = merge(fn.nf, (; θ = θfin, β1 = (β11, β12), β2))
+    return FoldNSPO(x0, period, parbif, get_lenses(br), fn.ζ, fn.ζ★, nf, powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
@@ -986,6 +993,14 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     sh = get_discretization(powrap)
     period = getperiod(sh, x0, parbif)
 
+    bifpt = br.specialpoint[ind_bif]
+    θ0 = _stored_ns_frequency(bifpt.x)
+
+    if ~detailed_type && !isnothing(θ0)
+        verbose && println("[PDNS] using the NS frequency stored in the branch: θ = ", θ0)
+        return PDNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ = θ0), powrap, true)
+    end
+
     # Poincaré return map, the section is on the first time slice
     optn = get_newton_options(br)
     Π = PoincareMap(powrap, x0, parbif, optn)
@@ -997,7 +1012,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     dΠ = jacobian(Π, xₛ, parbif)
 
     if ~detailed_type
-        θ = _po_ns_frequency(dΠ)
+        θ = _ns_freq_from_eigen(dΠ)
         return PDNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
     end
 
@@ -1028,7 +1043,9 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     dλ₂ = LA.dot(ζ★, R11₂(ζ) .+ R2(ζ, Ψ₂))
     μ2 = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))
 
-    return PDNSPO(x0, period, parbif, get_lenses(br), pdn.ζ, pdn.ζ★, (; pdn.nf..., μ1 = (μ11, μ12), μ2), powrap, true)
+    θfin = isnothing(θ0) ? pdn.nf.θ : θ0
+    nf = merge(pdn.nf, (; θ = θfin, μ1 = (μ11, μ12), μ2))
+    return PDNSPO(x0, period, parbif, get_lenses(br), pdn.ζ, pdn.ζ★, nf, powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Frequency-only normal forms for the codim 2 PO bifurcations with a Neimark-Sacker
@@ -1050,8 +1067,14 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
-    prm = _codim2_po_prm_jacobian(powrap, br, x0, parbif; δ, verbose)
-    θ = _po_ns_frequency(prm.dΠ)
+    bifpt = br.specialpoint[ind_bif]
+    θ0 = _stored_ns_frequency(bifpt.x)
+    θ = if isnothing(θ0)
+        _ns_freq_from_eigen(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
+    else
+        verbose && println("[FoldNS] using the NS frequency stored in the branch: θ = ", θ0)
+        θ0
+    end
     return FoldNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
 end
 
@@ -1070,8 +1093,14 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
-    prm = _codim2_po_prm_jacobian(powrap, br, x0, parbif; δ, verbose)
-    θ = _po_ns_frequency(prm.dΠ)
+    bifpt = br.specialpoint[ind_bif]
+    θ0 = _stored_ns_frequency(bifpt.x)
+    θ = if isnothing(θ0)
+        _ns_freq_from_eigen(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
+    else
+        verbose && println("[PDNS] using the NS frequency stored in the branch: θ = ", θ0)
+        θ0
+    end
     return PDNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
 end
 
@@ -1089,8 +1118,17 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bif)
     restore_problem!(powrap, saved, parbif)
     period = getperiod(get_discretization(powrap), x0, parbif)
-    prm = _codim2_po_prm_jacobian(powrap, br, x0, parbif; δ, verbose)
-    nf = _nsns_spectral_data(prm.dΠ)
+    bifpt = br.specialpoint[ind_bif]
+    ω0 = _stored_ns_frequency(bifpt.x)
+    ω1 = _event_ns_frequency(br, bifpt)
+    valid1 = !isnothing(ω1) && ω1 > 1e-8 && ω1 < π - 1e-8 && (isnothing(ω0) || abs(ω1 - ω0) > 1e-6)
+    nf = if !isnothing(ω0) && valid1
+        verbose && println("[NSNS] using the NS frequencies stored in the branch: (θ1, θ2) = ", sort((ω0, ω1)))
+        θ1, θ2 = sort((ω0, ω1))
+        (; θ1, θ2, λ1 = cis(θ1), λ2 = cis(θ2))
+    else
+        _nsns_spectral_data(_codim2_po_jacobian_prm(powrap, br, x0, parbif; δ, verbose).dΠ)
+    end
     return NSNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, nf, powrap, true)
 end
 
@@ -1108,7 +1146,16 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     restore_problem!(powrap, saved, parbif)
     sh = get_discretization(powrap)
     period = getperiod(sh, x0, parbif)
-    prm = _codim2_po_prm_jacobian(powrap, br, x0, parbif)
-    nf = _nsns_spectral_data(prm.dΠ)
+    bifpt = br.specialpoint[ind_bif]
+    ω0 = _stored_ns_frequency(bifpt.x)
+    ω1 = _event_ns_frequency(br, bifpt)
+    valid1 = !isnothing(ω1) && ω1 > 1e-8 && ω1 < π - 1e-8 && (isnothing(ω0) || abs(ω1 - ω0) > 1e-6)
+    nf = if !isnothing(ω0) && valid1
+        verbose && println("[NSNS] using the NS frequencies stored in the branch: (θ1, θ2) = ", sort((ω0, ω1)))
+        θ1, θ2 = sort((ω0, ω1))
+        (; θ1, θ2, λ1 = cis(θ1), λ2 = cis(θ2))
+    else
+        _nsns_spectral_data(_codim2_po_jacobian_prm(powrap, br, x0, parbif).dΠ)
+    end
     return NSNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, nf, powrap, true)
 end
