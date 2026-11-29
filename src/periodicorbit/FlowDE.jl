@@ -87,6 +87,10 @@ _apply_vector_field(prob::EnsembleProblem, o, x, p) = _apply_vector_field(prob.p
 @inline _isinplace(pb::ODEProblem) = isinplace_sciml(pb)
 @inline _isinplace(pb::EnsembleProblem) = isinplace_sciml(pb.prob)
 
+# Materialize the state `x` with the container type stored in the ODEProblem.
+# The fallback is a no-op; container types like StaticArrays are handled in
+# the package extension `StaticArraysExt`.
+@inline _recast_u0_flow_de(u0, x) = x
 
 @inline _convert_scalartype_flow_de(::Type{T}, a) where {T} = VI.scalartype(a) === T ? a : convert.(T, a)
 
@@ -204,7 +208,7 @@ function jvp(fl::FlowDE{T1}, x::AbstractArray, pars, dx, tm;  kw...) where {T1 <
         # Same convention as `_dflow_jvp_serial`: the state is an
         # `ArrayPartition(x, dx)` with both components promoted to a common scalar type.
         SciMLBase.remake(prob, 
-            u0 = _recast_u0(prob, _jvp_flow_monodromy_state(x[:, ii], dx[:, ii])), 
+            u0 = _recast_u0_flow_de(prob, _jvp_flow_monodromy_state(x[:, ii], dx[:, ii])), 
             tspan = (zero(tm[ii]), tm[ii]), 
             p = pars)
     end
