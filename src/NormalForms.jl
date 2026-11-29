@@ -2153,7 +2153,8 @@ function GPD_normal_form(prob::AbstractBifurcationProblem, x0, parbif, J, ζ, ζ
     # fourth order terms: h4v = D(q,q,q,q)+6C(q,q,h2)+4B(q,h3)+3B(h2,h2)
     h4v = R4(ζ, ζ, ζ, ζ) .+ 6 .* R3(ζ, ζ, h2) .+ 4 .* R2(ζ, h3) .+ 3 .* R2(h2, h2)
     # h4 = (I-A)⁻¹h4v
-    h4, cv, it = ls(so, h4v)
+    # The 24b*h2 term vanishes at the exact GPD point.
+    h4, cv, it = ls(so, h4v .+ 24b .* h2)
     ~cv && @debug "[GPD h4] Linear solver for J did not converge. it = $it"
 
     # fifth order terms
