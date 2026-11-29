@@ -113,7 +113,7 @@ function Base.show(io::IO, bp::R2PO)
             println(io, "├─── d = ", bp.nf.d)
             println(io, "├─── μ₁ = μ₁₁⋅δp₁ + μ₁₂⋅δp₂,  (μ₁₁, μ₁₂) = ", bp.nf.μ1)
             println(io, "├─── μ₂ = μ₂₁⋅δp₁ + μ₂₂⋅δp₂,  (μ₂₁, μ₂₂) = ", bp.nf.μ2)
-            if bp.nf.c < 0
+            if real(bp.nf.c) < 0
                 printstyled(io, "├─── NS curves on both sides.\n", bold = true, color=:blue)
             else
                 printstyled(io, "├─── NS curve on one side.\n", bold = true, color=:blue)

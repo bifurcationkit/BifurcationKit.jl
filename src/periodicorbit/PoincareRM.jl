@@ -276,7 +276,7 @@ $(TYPEDSIGNATURES)
 
 Mixed partial derivative ``\\frac{\\partial}{\\partial p} [\\frac{\\partial \\Pi}{\\partial x} \\cdot h_1]`` of the Poincaré return map.
 """
-function R11(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, pars, h₁)
+function R11(Π::PoincaréMap, x, pars, h₁)
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
     lens = getlens(disc)
@@ -318,7 +318,7 @@ $(TYPEDSIGNATURES)
 
 Compute the monodromy matrix of the Poincaré Return Map. It returns a dense matrix `Matrix{𝒯p}` where `𝒯p` is the promotion of the type `𝒯` of `x` with the type of the parameter value.
 """
-function jacobian(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x::AbstractVector{𝒯}, pars) where {𝒯}
+function jacobian(Π::PoincaréMap, x::AbstractVector{𝒯}, pars) where {𝒯}
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
 
@@ -341,7 +341,7 @@ function jacobian(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x::AbstractV
     return Mono
 end
 
-function d2F(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, pars, h₁, h₂)
+function d2F(Π::PoincaréMap, x, pars, h₁, h₂)
     @assert length(x) == length(h₁) == length(h₂)
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal
@@ -369,7 +369,7 @@ function d2F(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, pars, h₁, h�
     return (u = y, t = ∂2t)
 end
 
-function d3F(Π::PoincaréMap{ <: PeriodicOrbitFunctionalSh }, x, pars, h₁, h₂, h₃)
+function d3F(Π::PoincaréMap, x, pars, h₁, h₂, h₃)
     @assert length(x) == length(h₁) == length(h₂) == length(h₃)
     disc = get_discretization(Π.probpo)
     normal = Π.Σ.normal

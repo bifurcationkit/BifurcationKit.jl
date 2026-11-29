@@ -352,7 +352,7 @@ function _PDNS_normal_form_prm_coll(powrap, br, ind_bif;
 
     (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
-    pdn = PDNS_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+    pdn = PDNS_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, nev)
 
     # unfolding: x ─▶ (-1+μ₁)⋅x + ..., z ─▶ e^{iθ}⋅(1+μ₂)⋅z + ...
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
@@ -388,7 +388,7 @@ function _FoldPD_normal_form_prm_coll(powrap, br, ind_bif;
 
     (; Π, xₛ, dΠ, d2Π, JΠ, probΠ, period) = _make_prm_problem_from_coll(powrap, x0, parbif, lens, optn; δ, verbose)
 
-    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose, bls)
+    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose, bls, nev)
 
     # unfolding: x ─▶ μ₁ + (1+μ₂)⋅x + ..., y ─▶ -y + x⋅y
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
@@ -469,7 +469,7 @@ function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMini
     return GPDPO(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
 end
 
-function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -534,7 +534,7 @@ function _solve_shifted_bls_for_prm(dΠ, r01, ζ, ζ★; bls = MatrixBLS())
     return Ψ
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function R1_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -648,7 +648,7 @@ function predictor(r1::R1PO, ::Val{:NeimarkSacker}, s::Real;
     return (; p1, p2, params = (p1, p2), ω, δp, s)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function R2_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -766,7 +766,7 @@ function predictor(r2::R2PO, ::Val{:NeimarkSacker}, s::Real;
     return (; p1, p2, params = (p1, p2), ω, s, δp)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -807,7 +807,7 @@ function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
     )
 
     # normal form of the R3 bifurcation of the Poincaré return map
-    r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+    r3 = R3_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, nev)
 
     # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
     lens1, lens2 = get_lenses(br)
@@ -825,7 +825,7 @@ function R3_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                  r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -866,7 +866,7 @@ function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
     )
 
     # normal form of the R4 bifurcation of the Poincaré return map
-    r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+    r4 = R4_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, nev)
 
     # unfolding: detuning θ = θ₁⋅δp₁ + θ₂⋅δp₂ and radial part r = r₁⋅δp₁ + r₂⋅δp₂
     lens1, lens2 = get_lenses(br)
@@ -884,7 +884,7 @@ function R4_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimal
                  r = (real(conj(ev) * dλ₁), real(conj(ev) * dλ₂))), powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -925,7 +925,7 @@ function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinima
     )
 
     # normal form of the GPD bifurcation of the Poincaré return map
-    gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+    gpd = GPD_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, nev)
 
     # unfolding: x ─▶ -x + β⋅x + b3⋅x³ + b5⋅x⁵ with β = β₁⋅δp₁ + β₂⋅δp₂
     lens1, lens2 = get_lenses(br)
@@ -939,7 +939,7 @@ function GPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinima
     return GPDPO(x0, period, parbif, get_lenses(br), gpd.ζ, gpd.ζ★, (; gpd.nf..., β = (β1, β2)), powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -979,7 +979,7 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     )
 
     # normal form of the fold-period-doubling bifurcation of the Poincaré return map
-    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose)
+    ff = FoldPD_normal_form(probΠ, xₛ, parbif, dΠ; verbose, nev)
 
     # unfolding: x ─▶ μ₁ + (1+μ₂)⋅x + ..., y ─▶ -y + x⋅y
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
@@ -997,7 +997,7 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     return FoldPDPO(x0, period, parbif, get_lenses(br), ff.ζ, ff.ζ★, (; ff.nf..., μ1 = (μ11, μ12), μ2 = (μ21, μ22)), powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -1046,7 +1046,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     )
 
     # normal form of the fold-NS bifurcation of the Poincaré return map
-    fn = FoldNS_normal_form(probΠ, xₛ, parbif, dΠ, DefaultLS(); verbose)
+    fn = FoldNS_normal_form(probΠ, xₛ, parbif, dΠ, DefaultLS(); verbose, nev)
 
     # unfolding: x ─▶ x + β₁ + a⋅x² + ..., z ─▶ e^{iθ}⋅z⋅(1 + β₂ + γ⋅x + δ⋅x²)
     # with βᵢ = βᵢ₁⋅δp₁ + βᵢ₂⋅δp₂
@@ -1068,7 +1068,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     return FoldNSPO(x0, period, parbif, get_lenses(br), fn.ζ, fn.ζ★, nf, powrap, true)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                         br, ind_bif;
                         nev = 1,
                         verbose = false,
@@ -1118,7 +1118,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     )
 
     # normal form of the PD-NS bifurcation of the Poincaré return map
-    pdn = PDNS_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose)
+    pdn = PDNS_normal_form(probΠ, xₛ, parbif, dΠ, ls; verbose, nev)
 
     # unfolding: x ─▶ (-1+μ₁)⋅x + ..., z ─▶ e^{iθ}⋅(1+μ₂)⋅z + ...
     # with μᵢ = μᵢ₁⋅δp₁ + μᵢ₂⋅δp₂
@@ -1145,7 +1145,7 @@ end
 # (double Neimark-Sacker). The frequencies are stored in the normal form in both the
 # detailed and the simplified (`detailed = Val(false)`) modes.
 
-function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                             br, ind_bif;
                             nev = 1,
                             verbose = false,
@@ -1170,7 +1170,7 @@ function FoldNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     return FoldNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
 end
 
-function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                             br, ind_bif;
                             nev = 1,
                             verbose = false,
@@ -1193,7 +1193,7 @@ function FoldPD_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMin
     return FoldPDPO(x0, period, parbif, get_lenses(br), nothing, nothing, nothing, powrap, false)
 end
 
-function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                             br, ind_bif;
                             nev = 1,
                             verbose = false,
@@ -1224,7 +1224,7 @@ function PDNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     return PDNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, (; θ), powrap, true)
 end
 
-function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalColl}},
+function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalColl}},
                             br, ind_bif;
                             nev = 1,
                             verbose = false,
@@ -1252,7 +1252,7 @@ function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinim
     return NSNSPO(x0, period, parbif, get_lenses(br), nothing, nothing, nf, powrap, true)
 end
 
-function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{<:AbstractMinimallyAugmentedFormulation{<:PeriodicOrbitFunctionalSh{<:Shooting}}},
+function NSNS_normal_form(𝐏𝐛::AbstractMABifurcationProblem{ <: AbstractMinimallyAugmentedFormulation{ <: PeriodicOrbitFunctionalSh{ <: Shooting}}},
                             br, ind_bif;
                             nev = 1,
                             verbose = false,
