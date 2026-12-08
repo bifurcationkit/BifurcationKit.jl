@@ -99,7 +99,7 @@ function corrector!(_state::AbstractContinuationState,
         algo.currentind = ii # record the current index
         # we always build the ii-th predictor z + ii * ds * τ from the base predictor
         _copyto!(state.z_pred, _multiple_predictor(z_pred0, state.τ, ii, ds))
-        # the ii-th corrector targets the arclength ii * ds (like `nloopext` in pde2path)
+        # the ii-th corrector targets the arclength ii * ds
         state.ds = ii * ds
         # the damping callback algo(state) is only active when currentind > 1;
         # for ii == 1 (usual predictor) the full Newton correction is performed

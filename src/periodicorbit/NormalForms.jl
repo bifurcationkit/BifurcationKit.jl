@@ -321,28 +321,19 @@ function branch_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
     _nrm = norm(Π(xₛ, pars).u .- xₛ, Inf)
     _nrm > 1e-12 && @warn  "[BP normal form PRM], residual = $_nrm"
 
-    dΠ = finite_differences(x -> Π(x, pars).u, xₛ)
+    dΠ = jacobian(Π, xₛ, pars)
     (;ev, ev★) = _get_spectral_basis_prm_bp(dΠ, verbose)
-
-    δ1 = convert(𝒯, δ)
-    δ2 = sqrt(δ1)
-    δ3 = δ1^(1/3)
-    d1Π(x,p,dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
-    d2Π(x,p,dx1,dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
-    d3Π(x,p,dx1,dx2,dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
 
     probΠ = BifurcationProblem(
             (x,p) -> Π(x,p).u,
             xₛ, pars, lens ;
-            jvp = d1Π,
-            J = (x,p) -> finite_differences(z -> Π(z,p).u, x),
-            # d2F = (x,p,h1,h2) -> d2F(Π,x,p,h1,h2).u,
-            # d3F = (x,p,h1,h2,h3) -> d3F(Π,x,p,h1,h2,h3).u
-            d2F = d2Π,
-            d3F = d3Π,
-            R01 = FiniteDifferences(),
+            J = (x,p) -> jacobian(Π, x, p),
+            jvp = (x,p,dx) -> d1F(Π, x, p, dx).u,
+            d2F = (x,p,h1,h2)    -> d2F(Π,x,p,h1,h2).u,
+            d3F = (x,p,h1,h2,h3) -> d3F(Π,x,p,h1,h2,h3).u,
+            R01 = (x,p) -> BifurcationKit.R01(Π,x,p).u,
+            R11 = (x,p,h1) -> BifurcationKit.R11(Π,x,p,h1).u,
             R02 = FiniteDifferences(),
-            R11 = FiniteDifferences(),
             )
 
     ζ★ = nothing
@@ -1022,7 +1013,7 @@ function period_doubling_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
 
     Π = PoincareMap(pbwrap, pd0.x0, pars, optn)
     xₛ = pd0.x0[1:N]
-    dΠ = finite_differences(x -> Π(x, pars).u, xₛ)
+    dΠ = jacobian(Π, xₛ, pars)
     F = LA.eigen(dΠ)
 
     ind₋₁ = argmin(abs.(F.values .+ 1))
@@ -1035,20 +1026,15 @@ function period_doubling_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
     ev₋₁ ./= sqrt(LA.dot(ev₋₁, ev₋₁))
     ev₋₁p ./= LA.dot(ev₋₁, ev₋₁p)
 
-    δ1 = convert(𝒯, δ)
-    δ2 = sqrt(δ1)
-    δ3 = δ1^(1/3)
-    d1Π(x,p,dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
-    d2Π(x,p,dx1,dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
-    d3Π(x,p,dx1,dx2,dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
-
     probΠ = BifurcationProblem(
             (x,p) -> Π(x,p).u,
             xₛ, pars, lens ;
-            J = (x, p) -> finite_differences(z -> Π(z, p).u, x),
-            d2F = d2Π,
-            d3F = d3Π,
-            R01 = FiniteDifferences(),
+            J = (x,p) -> jacobian(Π, x, p),
+            jvp = (x,p,dx) -> d1F(Π, x, p, dx).u,
+            d2F = (x,p,h1,h2)    -> d2F(Π,x,p,h1,h2).u,
+            d3F = (x,p,h1,h2,h3) -> d3F(Π,x,p,h1,h2,h3).u,
+            R01 = (x,p) -> BifurcationKit.R01(Π,x,p).u,
+            R11 = (x,p,h1) -> BifurcationKit.R11(Π,x,p,h1).u,
             )
 
     pd1 = PeriodDoubling(xₛ, nothing, pd0.p, pars, lens, ev₋₁, ev₋₁p, nothing, :none)
@@ -1149,8 +1135,8 @@ end
 $(TYPEDSIGNATURES)
 
 Build a `BifurcationProblem` for the Poincaré return map of a collocation-based
-periodic orbit, together with the finite-difference derivatives needed by the
-codim 2 normal forms.
+periodic orbit, together with the analytic derivatives needed by the normal
+forms.
 
 Returns a named tuple with fields `Π`, `xₛ`, `dΠ`, `d1Π` … `d5Π`, `JΠ`,
 `probΠ`, `period`, `coll` and `N`.
@@ -1165,21 +1151,45 @@ function _make_prm_problem_from_coll(pbwrap, x0, pars, lens, optn;
 
     Π = PoincareMap(pbwrap, x0, pars, optn)
     xₛ = x0[1:N]
+    dΠ = jacobian(Π, xₛ, pars)
 
-    dΠ = finite_differences(x -> Π(x, pars).u, xₛ)
+    # Analytic derivatives of the Poincaré map (implicit differentiation of the
+    # collocation flow).
+    _d1Π(x, p, dx) = d1F(Π, x, p, dx).u
+    _d2Π(x, p, dx1, dx2) = d2F(Π, x, p, dx1, dx2).u
+    _d3Π(x, p, dx1, dx2, dx3) = d3F(Π, x, p, dx1, dx2, dx3).u
 
+    _iscomplexop(dx) = eltype(dx) <: Complex
+    d1Π(x, p, dx) = _iscomplexop(dx) ? _d1Π(x, p, real.(dx)) .+ im .* _d1Π(x, p, imag.(dx)) : _d1Π(x, p, dx)
+    function d2Π(x, p, dx1, dx2)
+        if _iscomplexop(dx1) || _iscomplexop(dx2)
+            B(a, b) = _d2Π(x, p, a, b)
+            a, b = real.(dx1), imag.(dx1)
+            c, d = real.(dx2), imag.(dx2)
+            return B(a, c) .- B(b, d) .+ im .* (B(a, d) .+ B(b, c))
+        end
+        return _d2Π(x, p, dx1, dx2)
+    end
+    function d3Π(x, p, dx1, dx2, dx3)
+        if _iscomplexop(dx1) || _iscomplexop(dx2) || _iscomplexop(dx3)
+            comps = ((real.(dx1), imag.(dx1)), (real.(dx2), imag.(dx2)), (real.(dx3), imag.(dx3)))
+            out = _d3Π(x, p, comps[1][1], comps[2][1], comps[3][1])
+            for (e1, v1) in enumerate(comps[1]), (e2, v2) in enumerate(comps[2]), (e3, v3) in enumerate(comps[3])
+                c = (im)^((e1 - 1) + (e2 - 1) + (e3 - 1))
+                out = out .+ c .* _d3Π(x, p, v1, v2, v3)
+            end
+            return out
+        end
+        return _d3Π(x, p, dx1, dx2, dx3)
+    end
+    # R40/R50 are outside the analytic scope for now: differentiate d3Π by finite
+    # differences (only used for the generalized period-doubling normal form).
     δ1 = convert(𝒯, δ)
-    δ2 = sqrt(δ1)
-    δ3 = δ1^(1/3)
     δ4 = δ1^(1/4)
     δ5 = δ1^(1/5)
-
-    d1Π(x, p, dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
-    d2Π(x, p, dx1, dx2) = (d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2)
-    d3Π(x, p, dx1, dx2, dx3) = (d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3)
-    d4Π(x, p, dx1, dx2, dx3, dx4) = (d3Π(x .+ δ4 .* dx4, p, dx1, dx2, dx3) .- d3Π(x .- δ4 .* dx4, p, dx1, dx2, dx3)) ./ (2δ4)
+    d4Π(x, p, dx1, dx2, dx3, dx4) = (d3F(Π, x .+ δ4 .* dx4, p, dx1, dx2, dx3).u .- d3F(Π, x .- δ4 .* dx4, p, dx1, dx2, dx3).u) ./ (2δ4)
     d5Π(x, p, dx1, dx2, dx3, dx4, dx5) = (d4Π(x .+ δ5 .* dx5, p, dx1, dx2, dx3, dx4) .- d4Π(x .- δ5 .* dx5, p, dx1, dx2, dx3, dx4)) ./ (2δ5)
-    JΠ(x, p) = finite_differences(z -> Π(z, p).u, x)
+    JΠ(x, p) = jacobian(Π, x, p)
 
     probΠ = BifurcationProblem(
         (x, p) -> Π(x, p).u,
@@ -1190,9 +1200,9 @@ function _make_prm_problem_from_coll(pbwrap, x0, pars, lens, optn;
         d3F = d3Π,
         R40 = d4Π,
         R50 = d5Π,
-        R01 = FiniteDifferences(),
+        R01 = (x,p) -> BifurcationKit.R01(Π,x,p).u,
         R02 = FiniteDifferences(),
-        R11 = FiniteDifferences(),
+        R11 = (x,p,h1) -> BifurcationKit.R11(Π,x,p,h1).u,
     )
 
     _nrm = norminf(Π(xₛ, pars).u - xₛ)
@@ -1215,9 +1225,8 @@ function neimark_sacker_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
     pars = ns0.params
     T = getperiod(coll, ns0.x0, pars)
 
-    Π = PoincareMap(pbwrap, ns0.x0, pars, optn)
-    xₛ = ns0.x0[1:N]
-    dΠ = finite_differences(x -> Π(x, pars).u, xₛ)
+    (; Π, xₛ, dΠ, probΠ) = _make_prm_problem_from_coll(pbwrap, ns0.x0, pars, lens, optn; δ, verbose)
+
     F = LA.eigen(dΠ)
 
     _nrm = norm(Π(xₛ, pars).u - xₛ, Inf)
@@ -1233,22 +1242,6 @@ function neimark_sacker_normal_form_prm(pbwrap::PeriodicOrbitFunctionalColl,
     # normalize eigenvectors
     ev ./= sqrt(LA.dot(ev, ev))
     evp ./= LA.dot(ev, evp)
-
-    δ1 = convert(𝒯, δ)
-    δ2 = sqrt(δ1)
-    δ3 = δ1^(1/3)
-    d1Π(x,p,dx) = (Π(x .+ δ1 .* dx, p).u .- Π(x .- δ1 .* dx, p).u) ./ (2δ1)
-    d2Π(x,p,dx1,dx2) = ((d1Π(x .+ δ2 .* dx2, p, dx1) .- d1Π(x .- δ2 .* dx2, p, dx1)) ./ (2δ2))
-    d3Π(x,p,dx1,dx2,dx3) = ((d2Π(x .+ δ3 .* dx3, p, dx1, dx2) .- d2Π(x .- δ3 .* dx3, p, dx1, dx2)) ./ (2δ3))
-
-    probΠ = BifurcationProblem(
-            (x,p) -> Π(x,p).u,
-            xₛ, pars, lens ;
-            J = (x,p) -> finite_differences(z -> Π(z,p).u, x),
-            d2F = d2Π,
-            d3F = d3Π,
-            R01 = FiniteDifferences(),
-            )
 
     ns1 = NeimarkSacker(xₛ, nothing, ns0.p, ns0.ω, pars, lens, ev, evp, nothing, :none)
     ns = neimark_sacker_normal_form(probΠ, ns1, optn.linsolver; verbose)

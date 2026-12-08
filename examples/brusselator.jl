@@ -99,7 +99,7 @@ prob = BifurcationProblem(Fbru!, sol0, par_bru, (@optic _.l);
         record_from_solution = (x, p; k...) -> x[div(n,2)])
 ####################################################################################################
 eigls = EigArpack(1.1, :LM)
-opts_br_eq = ContinuationPar(dsmin = 0.01, dsmax = 0.05, p_max = 1.9, detect_bifurcation = 3, nev = 21, plot_every_step = 50, newton_options = NewtonPar(eigsolver = eigls), max_steps = 1060, n_inversion = 6, max_bisection_steps = 30)
+opts_br_eq = ContinuationPar(dsmin = 0.01, dsmax = 0.05, p_max = 1.9, detect_bifurcation = 3, nev = 21, plot_every_step = 50, newton_options = NewtonPar(eigsolver = eigls), max_steps = 100, n_inversion = 6)
 
 br = @time continuation(
     prob, PALC(),
@@ -122,19 +122,18 @@ if 1==1
     br_hopf = @time continuation(
         br, ind_hopf, (@optic _.β),
         ContinuationPar(opts_br_eq; dsmin = 0.001, dsmax = 0.05, ds= 0.01, p_max = 10.5, p_min = 5.1, detect_bifurcation = 0, newton_options = optnew);
-        update_minaug_every_step = 1,
         detect_codim2_bifurcation = 2,
+        # start_with_eigen = false,
         jacobian_ma = BK.MinAug(),
         # plot = true,
         verbosity = 2, normC = norminf, 
-        # bothside = Val(true)
         )
 end
 
 plot(br_hopf)
 ####################################################################################################
 # automatic branch switching from Hopf point
-function plotPO(x,p; state, iter, k...)
+@views function plotPO(x,p; state, iter, k...)
     sol = BK.get_periodic_orbit(iter, state)
     heatmap!(1:n, sol.t, (sol.u[1:n,:])'; color = :viridis, k...)
 end

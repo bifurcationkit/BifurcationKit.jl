@@ -711,7 +711,7 @@ end
         p = F.p
         # Lₜ = LowerTriangular(F.L) # zero allocation?
         Lₜ = F.L
-        for i in axes(Lₜ, 1); Lₜ[i,i] = one(𝒯); end
+        for i in axes(Lₜ, 1); Lₜ[i, i] = one(𝒯); end
 
         # # we put the blocks in Jcop
         # Jcop[rg, rg .+ N] .= UpperTriangular(F.factors)
@@ -771,7 +771,7 @@ end
 function _display_floquet_cv_info(σ)
     vp0 = minimum(abs, σ)
     if vp0 > 1e-9
-        @debug "The precision on the Floquet multipliers is $vp0.\n It may be not enough to allow for precise bifurcation detection.\n Either decrease `tol_stability` in the option ContinuationPar or use a different method than `FloquetColl` for computing Floquet coefficients."
+        @debug "The precision on the Floquet multipliers is $vp0.\n It may be not enough to allow for precise bifurcation detection.\n Either increase `tol_stability` in the option ContinuationPar or use a different method than `FloquetColl` for computing Floquet coefficients."
     end
 end
 

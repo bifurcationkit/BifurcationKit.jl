@@ -266,7 +266,7 @@ function newton_palc(iter::AbstractContinuationIterable,
                 end
             end
             # the linesearch failed: res, res_f, res_n still hold the last rejected trial.
-            # Recompute them at the accepted point (x, p), like `res = res0` in pde2path's nloopext.m
+            # Recompute them at the accepted point (x, p).
             if !line_step
                 residual!(prob, res_f, x, set(par, paramlens, p))
                 res_n  = N(x, p); res = normAC(res_f, res_n)
