@@ -42,6 +42,7 @@ end
 # iterated derivatives
 ∂(f) = x -> ForwardDiff.derivative(f, x)
 ∂(f, ::Val{n}) where {n} = n == 0 ? f : ∂(∂(f), Val(n-1))
+@inline _jvp_fwd(f, x, p, dx) = ForwardDiff.derivative(t -> f(x .+ t .* dx, p), 0)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function print_nonlinear_step(step, residual, itlinear = 0, lastRow = false)
     if lastRow
@@ -58,11 +59,11 @@ end
 
 @inline _print_line(step::Int, residual::Real, itlinear::Tuple{Int, Int}) = @printf("|%8d     │ %16.4e     │ (%4d, %4d)   |\n", step, residual, itlinear[1], itlinear[2])
 @inline _print_line(step::Int, residual::Real, itlinear::Int) = @printf("│%8d     │ %16.4e     │ %8d       │\n", step, residual, itlinear)
-@inline _print_line(step::Int, residual::Nothing, itlinear::Int) = @printf("│%8d     │                      │ %8d       │\n", step, itlinear)
-@inline _print_line(step::Int, residual::Nothing, itlinear::Tuple{Int, Int}) = @printf("│%8d     │                      │ (%4d, %4d)   │\n", step, itlinear[1], itlinear[2])
+@inline _print_line(step::Int, ::Nothing, itlinear::Int) = @printf("│%8d     │                      │ %8d       │\n", step, itlinear)
+@inline _print_line(step::Int, ::Nothing, itlinear::Tuple{Int, Int}) = @printf("│%8d     │                      │ (%4d, %4d)   │\n", step, itlinear[1], itlinear[2])
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# these are very useful methods than can be used with dispatch to specialize the eigensolver to the model
-# indeed, something, we need to apply the eigensolver to a modified getx(state) (for example Floquet exponents)
+# these are very useful methods than can be used with dispatch to specialize the eigensolver to the model.
+# Indeed, sometimes, we need to apply the eigensolver to a modified getx(state) (for example Floquet exponents)
 # and the following method is very handy
 function compute_eigenvalues(eigsolver::AbstractEigenSolver, 
                              iter::ContIterable,
@@ -70,21 +71,23 @@ function compute_eigenvalues(eigsolver::AbstractEigenSolver,
                              u0,
                              par,
                              nev = getcontparams(iter).nev; kwargs...)
-    eigsolver(jacobian(getprob(iter), u0, par), nev; iter, state, kwargs...)
+    _compute_eigenvalues(eigsolver, getprob(iter), iter, state, u0, par, nev; kwargs...)
 end
+
+_compute_eigenvalues(eigsolver, prob, iter, state, u0, par, nev; kwargs...) = eigsolver(jacobian(prob, u0, par), nev; iter, state, kwargs...)
 
 function compute_eigenvalues(eigsolver::AbstractEigenSolver, iter::ContIterable, state::ContState; kwargs...)
     # we compute more eigenvalues than the number of unstable eigenvalues in the previous step
     n = state.n_unstable[2]
     nev_ = max(n + 5, getcontparams(iter).nev)
     @debug "Computing spectrum..."
-    eiginfo = compute_eigenvalues(eigsolver, iter, state, getx(state), setparam(iter, getp(state)), nev_; kwargs...)
+    eiginfo = compute_eigenvalues(eigsolver, iter, state, getx(state), getparams(iter, state), nev_; kwargs...)
     (; isstable, n_unstable, n_imag) = is_stable(getcontparams(iter), eiginfo[1])
     return eiginfo, isstable, n_unstable, n_imag, eiginfo[3]
 end
 
 function compute_eigenvalues(iter::ContIterable, state::ContState; kwargs...)
-    compute_eigenvalues(getcontparams(iter).newton_options.eigsolver, iter, state; kwargs...)
+    compute_eigenvalues(geteigensolver(iter), iter, state; kwargs...)
 end
 
 # same as previous but we save the eigen-elements in `state`
@@ -108,7 +111,7 @@ $(TYPEDSIGNATURES)
 
 Compute a jacobian by Finite Differences. Use the centered formula (f(x+δ) - f(x-δ))/2δ.
 """
-function finite_differences(F, x::AbstractVector; δ = 1e-9)
+function finite_differences(F, x::AbstractVector; δ = convert(VI.scalartype(x), 1e-9))
     N = length(x)
     Nf = length(F(x))
     J = zeros(VI.scalartype(x), Nf, N)
@@ -129,7 +132,7 @@ $(TYPEDSIGNATURES)
 
 Same as `finite_differences` but with inplace `F`
 """
-@views function finite_differences!(F, J, x::AbstractVector; δ = 1e-9, tmp = copy(x))
+@views function finite_differences!(F, J, x::AbstractVector; δ = convert(VI.scalartype(x), 1e-9), tmp = _copy(x))
     x1 = copy(x)
     @inbounds for i in eachindex(x)
         x1[i] += δ
@@ -143,21 +146,44 @@ Same as `finite_differences` but with inplace `F`
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function block_to_sparse(J::BA.AbstractBlockArray)
-    nl, nc = size(J.blocks)
-    # form the first line of blocks
-    res = J[BA.Block(1, 1)]
-    @inbounds for j in 2:nc
-        res = hcat(res, J[BA.Block(1, j)])
+    B = BA.blocks(J)
+    nbr, nbc = size(B)
+    eltype(B) <: SPA.SparseMatrixCSC ||
+        throw(ArgumentError("block_to_sparse requires all blocks to be SparseMatrixCSC"))
+    rowbl = BA.blocklengths(axes(J, 1))
+    colbl = BA.blocklengths(axes(J, 2))
+    rowoff = [0; cumsum(rowbl)]
+    coloff = [0; cumsum(colbl)]
+    m, n = rowoff[end], coloff[end]
+    Tv = mapreduce(eltype, promote_type, B)
+    Ti = Int
+    nnz_tot = 0
+    @inbounds for bj in 1:nbc, bi in 1:nbr
+        nnz_tot += length(B[bi, bj].nzval)
     end
-    # continue with the other lines
-    @inbounds for i in 2:nl
-        line = J[BA.Block(i, 1)]
-        for j in 2:nc
-            line = hcat(line, J[BA.Block(i, j)])
+    rowval = Vector{Ti}(undef, nnz_tot)
+    nzval  = Vector{Tv}(undef, nnz_tot)
+    colptr = Vector{Ti}(undef, n + 1)
+    colptr[1] = 1
+    k = 0
+    @inbounds for bj in 1:nbc
+        c0 = coloff[bj]
+        for lc in 1:colbl[bj]
+            for bi in 1:nbr
+                A  = B[bi, bj]
+                p0 = A.colptr[lc]
+                p1 = A.colptr[lc + 1] - 1
+                ro = rowoff[bi]
+                for p in p0:p1
+                    k += 1
+                    rowval[k] = A.rowval[p] + ro
+                    nzval[k]  = A.nzval[p]
+                end
+            end
+            colptr[c0 + lc + 1] = k + 1
         end
-        res = vcat(res, line)
     end
-    return res
+    return SPA.SparseMatrixCSC(m, n, colptr, rowval, nzval)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -178,25 +204,29 @@ end
 """
 $(TYPEDSIGNATURES)
 
-This function implements a counter. If `everyN == 0`, it returns false. Otherwise, it returns `true` when `step` is a multiple of `everyN`
+Return `true` when `step` is a multiple of `everyN`, implementing a counter
+used to trigger an action every `everyN` iterations of the continuation step.
+
+It returns `false` when:
+- `everyN == 0` (the action is disabled).
+
+When `everyN == 1` it returns `true` for every `step > 0`.
 """
 function mod_counter(step, everyN)
     if step == 0; return false; end
     if everyN == 0; return false; end
     if everyN == 1; return true; end
-    return mod(step, everyN) == 0
+    return (mod(step, everyN) == 0)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # this trick is extracted from KrylovKit. It allows for the Jacobian to be specified as a matrix (sparse / dense) or as a function.
-apply(A::AbstractMatrix, x::AbstractVector) = A * x
 apply(f, x) = f(x)
+apply(A::AbstractMatrix, x::AbstractVector) = A * x
+@inline apply(::LA.UniformScaling{Bool}, x) = x
+@inline apply(::IdentityOperator, x) = x
 
 apply!(y::AbstractVector, A::AbstractMatrix, x::AbstractVector) = LA.mul!(y, A, x)
 apply!(y, f, x) = f(y, x)
-
-# empty eigenvectors to save memory
-# _empty(a::AbstractVector{T}, ::Type{U}=T) where {T,U} = Vector{U}()
-# _empty(a::AbstractMatrix{T}, ::Type{U}=T) where {T,U} = similar(a, (0,0))
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 $(TYPEDSIGNATURES)

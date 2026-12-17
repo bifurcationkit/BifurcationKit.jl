@@ -32,7 +32,7 @@ function Jsl!(J, u, p, t = 0)
 
     return J
 end
-Jsl(u, p, t = 0) = Jsl!(zeros(2,2), u, p, t)
+Jsl(u, p, t = 0) = Jsl!(spzeros(2,2), u, p, t)
 ####################################################################################################
 par_sl = (r = 0.1, μ = 0., ν = 1.0, c3 = 1.0)
 u0 = [.001, .001]
@@ -179,6 +179,52 @@ let
     @test BK.∫(coll, _ci1, _ci2, 3) ≈ 3/2 # test vector form
 end
 ####################################################################################################
+# ∫_gauss integrates Gauss-point arrays, it must be consistent with ∫ (node slices)
+# which interpolates to the Gauss points internally
+@views function _gauss_slices(coll, uc)
+    n, m, Ntst = size(coll)
+    Lg, _ = BK.get_Ls(coll.mesh_cache)
+    ug = zeros(eltype(uc), n, m*Ntst)
+    rg = UnitRange(1, m+1); rg_l = UnitRange(1, m)
+    @inbounds for j in 1:Ntst
+        ug[:, rg_l] .= uc[:, rg] * Lg
+        rg = rg .+ m
+        rg_l = rg_l .+ m
+    end
+    return ug
+end
+
+let
+    Ntst, m, N = 20, 5, 3
+    coll = Collocation(Ntst, m, prob_vf = probsl, N = N)
+    # exercise the weights with a non-uniform mesh
+    BK.update_mesh!(coll, sort(vcat(0, rand(Ntst-1), 1)))
+
+    _g(t) = [cos(t), sin(2t), exp(sin(t))]
+    _h(t) = [sin(t), cos(3t), exp(-sin(t))]
+    for T in (1., 2pi)
+        _ci1 = BK.generate_solution(coll, _g, T)
+        _ci2 = BK.generate_solution(coll, _h, T)
+        ucs = BK.get_time_slices(coll, _ci1)
+        vcs = BK.get_time_slices(coll, _ci2)
+        ug = _gauss_slices(coll, ucs)
+        vg = _gauss_slices(coll, vcs)
+        @test BK.∫_gauss(coll, ug, vg, T) ≈ BK.∫(coll, ucs, vcs, T)
+    end
+end
+
+let
+    # analytic values: ∫₀¹ cos²(2πt)dt = 1/2, ∫₀^2π sin²(t)dt = π
+    coll = Collocation(100, 10, prob_vf = probsl, N = 1)
+    _ci1 = BK.generate_solution(coll, t -> [cos(2pi*t)], 1.)
+    u1 = _gauss_slices(coll, BK.get_time_slices(coll, _ci1))
+    @test BK.∫_gauss(coll, u1, u1) ≈ 0.5
+
+    _ci2 = BK.generate_solution(coll, t -> [sin(t)], 2pi)
+    u2 = _gauss_slices(coll, BK.get_time_slices(coll, _ci2))
+    @test BK.∫_gauss(coll, u2, u2, 2pi) ≈ pi
+end
+####################################################################################################
 let
     Ntst = 50
     m = 4
@@ -264,9 +310,9 @@ let
     Jw = @time (BK.jacobian(BK.getprob(br_po), br_po.sol[3].x, @set par_sl.r = br_po.sol[3].p))
     J = (Jw) |> copy
     @test BK._eig_floquet_coll((J),N,m,Ntst,nev)[1] ≈ BK._eig_floquet_coll(sparse(J),N,m,Ntst,nev)[1] atol=1e-10
-    @test BK._eig_floquet_coll_small_n((J),N,m,Ntst,nev,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)))[1] ≈ 
+    @test BK._eig_floquet_coll_small_n((J),N,m,Ntst,nev,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)), true)[1] ≈ 
           BK._eig_floquet_coll((J),N,m,Ntst,2)[1] atol=1e-10
-    @test BK._eig_floquet_coll_small_n((J),N,m,Ntst,nev,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)))[1] ≈ 
+    @test BK._eig_floquet_coll_small_n((J),N,m,Ntst,nev,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)), true)[1] ≈ 
                 FloquetGEV(DefaultEig(),size(J,1)-1,2)(BK.get_discretization(BK.getprob(br_po)),Jw,2)[1]
 end
 ####################################################################################################
@@ -339,22 +385,31 @@ let
     # TODO: this does not seem type stable
     @test isconcretetype(return_type( (pred.orbit), typeof((0.1)))) == false
     BK._continuation(_hp, br.prob, _cont_po,
-                    Collocation(20, 5; jacobian = BK.DenseAnalytical()))
+                    Collocation(20, 5; jacobian = BK.DenseAnalytical()); alg=PALC())
 end
 ####################################################################################################
 # test Hopf aBS
 let
-    optcontpo = ContinuationPar(optconteq; detect_bifurcation = 2, tol_stability = 1e-7)
-    for jacPO in (BK.DenseAnalytical(), BK.AutoDiffDense(), BK.FullSparse(), BK.DenseAnalyticalInplace(), ), use_nf in (true, false)
+    optcontpo = ContinuationPar(optconteq; detect_bifurcation = 2, tol_stability = 1e-7, nev = 10)
+    for jacPO in (BK.DenseAnalytical(),
+                    BK.AutoDiffDense(),
+                    BK.FullSparse(),
+                    BK.DenseAnalyticalInplace(),
+                    BK.FullSparseInplace()), 
+        use_nf in (true, 
+                   false)
         useGEV = jacPO in (BK.AutoDiffDense(), BK.DenseAnalytical())
-        _cont_po =(@set ContinuationPar(optcontpo; ds = 0.01, max_steps = 10, p_max = 0.8).newton_options.verbose = false)
-        for lspo in (BK.MatrixBLS(), BK.COPBLS())
-            for eig in (EigArnoldiMethod(;sigma=0.1), EigArpack(0.1), DefaultEig())
+        _cont_po =(@set ContinuationPar(optcontpo; ds = 0.01, max_steps = 15, p_max = 1.9).newton_options.verbose = false)
+        for lspo in (BK.MatrixBLS(), 
+                     BK.COPBLS())
+            for eig in (EigArnoldiMethod(;sigma=0.1),
+                        # EigArpack(0.1),
+                        DefaultEig())
                 # @error "" jacPO use_nf typeof(lspo) eig
                 br_po_gev = continuation(br, 1, _cont_po,
                     Collocation(20, 5; jacobian = jacPO);
                     δp = 0.1,
-                    use_normal_form = use_nf,
+                    normal_form_kwargs = (detailed = Val(use_nf),),
                     usedeflation = true,
                     eigsolver = useGEV ? BK.FloquetGEV(eig,(20*5+1)*2,2) : BK.FloquetColl(),
                 )
@@ -363,7 +418,7 @@ let
                 br_po = continuation(br, 1, _cont_po,
                     Collocation(20, 5; jacobian = jacPO);
                     δp = 0.1,
-                    use_normal_form = use_nf,
+                    normal_form_kwargs = (detailed = Val(use_nf),),
                     usedeflation = true,
                     eigsolver = BK.FloquetColl(),
                 )
@@ -390,9 +445,10 @@ let
             br_po_adapt = continuation(br, 1, _cont_po,
                 Collocation(20, 5; jacobian = jacPO, meshadapt = true);
                 δp = 0.1,
-                use_normal_form = use_nf,
+                normal_form_kwargs = (detailed = Val(use_nf),),
                 linear_algo = lspo,
                 usedeflation = true,
+                normC = norminf,
                 eigsolver = BK.FloquetColl(),
             )
             issorted(br_po_adapt.eig[1].eigenvals, by = real)

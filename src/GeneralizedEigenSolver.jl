@@ -7,6 +7,18 @@ abstract type AbstractGFloquetSolver <: AbstractFloquetSolver end
 convert_to_GEV(l::AbstractGEigenSolver, B) = l
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
+    is_finite_eigenpair(λ, v, B)
+
+Whether `(λ, v)` is a finite eigenpair of the pencil `(A, B)`. With a singular `B`, rounding turns an
+infinite eigenvalue (`β = 0` in `β A v = α B v`) into a huge finite `λ = α / β`. Since
+`|β| / |α| = ‖B v‖ / ‖A v‖`, the pair is infinite when `‖B v‖₁ ≤ n eps ‖B‖₁ ‖v‖₁`.
+"""
+function is_finite_eigenpair(λ, v, B)
+    rounding = size(B, 1) * eps(real(float(eltype(B)))) * LA.opnorm(B, 1)
+    return isfinite(λ) && LA.norm(B * v, 1) > rounding * LA.norm(v, 1)
+end
+
+"""
     gev(l, A, B, nev; kwargs...)
 
 Solve the generalized eigenvalue problem ``A x = \\lambda B x`` using `l`.
@@ -18,9 +30,11 @@ Solve the generalized eigenvalue problem ``A x = \\lambda B x`` using `l`.
 """
 function gev(eig::DefaultEig, A, B, nev; kwargs...)
     # we convert to Array so we can call it on small sparse matrices
-    F = LA.eigen(__to_array_for_eig(A), __to_array_for_eig(B); sortby = eig.which)
-    nev2 = min(nev, length(F.values))
-    return Complex.(F.values[end:-1:end-nev2+1]), Complex.(F.vectors[:, end:-1:end-nev2+1]), true, 1
+    Ad, Bd = __to_array_for_eig(A), __to_array_for_eig(B)
+    F = LA.eigen(Ad, Bd; sortby = eig.which)
+    J = findall([is_finite_eigenpair(λ, v, Bd) for (λ, v) in zip(F.values, eachcol(F.vectors))])
+    nev2 = min(nev, length(J))
+    return Complex.(F.values[J][end:-1:end-nev2+1]), Complex.(F.vectors[:, J[end:-1:end-nev2+1]]), true, 1
 end
 
 # GEV, useful for computation of Floquet exponents based on collocation
@@ -34,22 +48,22 @@ function gev(eig::EigArpack, A, B, nev; kwargs...)
         N = length(eig.kwargs[:v0])
         T = VI.scalartype(eig.kwargs[:v0])
         Jmap = LinearMaps.LinearMap{T}(A, N, N; ismutating = false)
-        λ, ϕ, ncv, = Arpack.eigs(Jmap, B; nev = nev, which = eig.which, sigma = eig.sigma, eig.kwargs...)
+        λ, ϕ, ncv, = Arpack.eigs(Jmap, B; nev, which = eig.which, sigma = eig.sigma, eig.kwargs...)
     end
     return __sort_arpack(eig, λ, ϕ, ncv, nev)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # GEV useful for computation of Floquet exponents based on collocation
-function gev(eig::EigArnoldiMethod, A, B, nev; kwargs...)
+function gev(eig::EigArnoldiMethod, A, B, nev; kwargs...) 
     if A isa AbstractMatrix
         # Solve Ax = λBx using Shift-invert method 
         # (A - σ⋅B)⁻¹ B⋅x = 1/(λ-σ)x
-        σ = isnothing(eig.sigma) ? 0 : eig.sigma
-        P = LA.lu(A - σ * B)
         𝒯 = eltype(A)
-        L = LinearMaps.LinearMap{𝒯}((y, x) -> LA.ldiv!(y, P, B * x), size(A, 1), ismutating = true)
-        decomp, history = ArnoldiMethod.partialschur(L; nev, which = eig.which,
-                                                         eig.kwargs...)
+        σ = isnothing(eig.sigma) ? zero(𝒯) : eig.sigma
+        𝒯𝒯 = promote_type(𝒯, typeof(σ))
+        P = LA.factorize(A - σ * B)
+        L = LinearMaps.LinearMap{𝒯𝒯}((y, x) -> LA.ldiv!(y, P, B * x), size(A, 1), ismutating = true)
+        decomp, history = ArnoldiMethod.partialschur(L; nev, which = eig.which, eig.kwargs...)
         vals, ϕ = ArnoldiMethod.partialeigen(decomp)
         values = @. 1/vals + σ
         Ind = sortperm(values; by = eig.by, rev = true)
@@ -90,7 +104,7 @@ More information is available at [Arpack.jl](https://github.com/JuliaLinearAlgeb
 
 # Constructor
 
-`EigArpack(sigma = nothing, which = :LR; kwargs...)`
+`GEigArpack(; kw...)` where the keyword arguments are forwarded to the inner `EigArpack`.
 """
 struct GEigArpack{T, Tb} <: AbstractGEigenSolver
     "Arpack eigensolver."
@@ -164,7 +178,7 @@ Create an generalised eigen solver based on [ArnoldiMethod.jl](https://github.co
 $(TYPEDFIELDS)
 
 !!! danger "Restriction to B positive definite"
-    The method from KryloKit.jl is restricted to B being positive definite.
+    The method from ArnoldiMethod.jl is restricted to B being positive definite.
 """
 @with_kw struct GEigArnoldiMethod{T, Tb} <: AbstractMFGEigenSolver
     "Eigensolver."

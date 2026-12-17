@@ -22,7 +22,7 @@ $(TYPEDFIELDS)
 @with_kw struct SpecialPoint{T, Tp, Tv, Tvτ} <: AbstractBifurcationPoint
     "Description of the special points. In case of `Events`, this field records the user passed name to the event, or the default `:userD`, `:userC`. In case of bifurcation points, it can be one of the following names:
 
-    - :bp Bifurcation point, simple eigenvalue crossing the imaginary axis
+    - :bp Bifurcation point, simple real eigenvalue crossing the imaginary axis
     - :fold Fold point
     - :hopf Hopf point
     - :nd not documented bifurcation point. Detected by multiple eigenvalues crossing. Generally occurs in problems with symmetries or in cases where the continuation step size is too large and merge two different bifurcation points.
@@ -37,14 +37,14 @@ $(TYPEDFIELDS)
     - :R2 Strong resonance 1:2 of periodic orbits
     - :R3 Strong resonance 1:3 of periodic orbits
     - :R4 Strong resonance 1:4 of periodic orbits
-    - :foldFlip Fold / Flip of periodic orbits
+    - :foldpd Fold / period-doubling of periodic orbits
     - :foldNS Fold / Neimark-Sacker of periodic orbits
     - :pdNS  Period-Doubling / Neimark-Sacker of periodic orbits
     - :gpd Generalized Period-Doubling of periodic orbits
     - :nsns Double Neimark-Sacker of periodic orbits
     - :ch Chenciner bifurcation of periodic orbits
     "
-    type::Symbol = :none
+    type::Symbol = :none # Bifurcation.jl uses Enum
 
     "Index in `br.branch` or `br.eig` (see [`ContResult`](@ref)) for which the bifurcation occurs."
     idx::Int64 = 0
@@ -59,10 +59,10 @@ $(TYPEDFIELDS)
     printsol::Tp = 0.
 
     "Solution at the special point."
-    x::Tv = Vector{T}(undef, 0)
+    x::Tv
 
     "Tangent along the branch at the special point."
-    τ::BorderedArray{Tvτ, T} = BorderedArray(x, zero(T))
+    τ::BorderedArray{Tvτ, T}
 
     "Eigenvalue index responsible for detecting the special point (if applicable)."
     ind_ev::Int64 = 0
@@ -123,7 +123,7 @@ function SpecialPoint(it::ContIterable,
                         param = getp(state),
                         norm = it.normC(getx(state)),
                         printsol = _namedrecordfromsol(record_from_solution(it, state)),
-                        x = save_solution(it.prob, _copy(getx(state)), getparam(it.prob)),
+                        x = save_solution(getprob(it), _copy(getx(state)), getparams(it, state)),
                         τ = _copy(state.τ),
                         ind_ev,
                         step = state.step,
@@ -132,7 +132,6 @@ function SpecialPoint(it::ContIterable,
                         precision = abs(interval[2] - interval[1]),
                         interval)
 end
-
 
 function _show(io::IO, bp::SpecialPoint, ii::Int, p::String = "p")
     if type(bp) == :none ; return; end
@@ -166,7 +165,15 @@ for (op, opt) in ((:BranchPoint, AbstractSimpleBranchPoint),
                   (:Bautin, AbstractBifurcationPointCodim2),
                   (:ZeroHopf, AbstractBifurcationPointCodim2),
                   (:HopfHopf, AbstractBifurcationPointCodim2),
-                  (:BogdanovTakens, AbstractBifurcationPoint)
+                  (:BogdanovTakens, AbstractBifurcationPoint),
+                  (:R1, AbstractBifurcationPointCodim2),
+                  (:R2, AbstractBifurcationPointCodim2),
+                  (:R3, AbstractBifurcationPointCodim2),
+                  (:R4, AbstractBifurcationPointCodim2),
+                  (:GPD, AbstractBifurcationPointCodim2),
+                  (:FoldPD, AbstractBifurcationPointCodim2),
+                  (:FoldNS, AbstractBifurcationPointCodim2),
+                  (:PDNS, AbstractBifurcationPointCodim2)
                   )
     @eval begin
         """
@@ -192,28 +199,20 @@ for (op, opt) in ((:BranchPoint, AbstractSimpleBranchPoint),
         @with_kw_noshow mutable struct $op{Tv, Tτ, T, Tpar, Tlens, Tevl, Tevr, Tnf} <: $opt
             "Bifurcation point."
             x0::Tv
-
             "Tangent of the curve at the bifurcation point."
             τ::Tτ = missing
-
             "Parameter value at the bifurcation point."
             p::T = missing
-
             "Parameters used by the vector field."
             params::Tpar = missing
-
             "Parameter axis used to compute the branch on which this bifurcation point was detected."
             lens::Tlens
-
             "Right eigenvector(s)."
             ζ::Tevr
-
             "Left eigenvector(s)."
             ζ★::Tevl
-
             "Normal form coefficients."
             nf::Tnf
-
             "Type of bifurcation point"
             type::Symbol = :NA
         end
@@ -237,6 +236,7 @@ type(::PeriodDoubling) = :PeriodDoubling
 type(::Nothing) = nothing
 
 function printnf1d(io, nf; prefix = "")
+    isnothing(nf) && return
     println(io, prefix * "┌─ a01 = ", nf.a01)
     println(io, prefix * "├─ a02 = ", nf.a02)
     println(io, prefix * "├─ b11 = ", nf.b11)
@@ -335,31 +335,22 @@ for (op, opt) in ((:Hopf, AbstractSimpleBranchPoint),
         mutable struct $op{Tv, Tτ, T, Tω, Tpar, Tlens <: AllOpticTypes, Tevr, Tevl, Tnf} <: $opt
             "Bifurcation point"
             x0::Tv
-
             "Tangent of the curve at the bifurcation point."
             τ::Tτ
-
             "Parameter value at the bifurcation point"
             p::T
-
             "Frequency at the bifurcation point"
             ω::Tω
-
             "Parameters used by the vector field."
             params::Tpar
-
             "Parameter axis used to compute the branch on which this bifurcation point was detected."
             lens::Tlens
-
             "Right eigenvector"
             ζ::Tevr
-
             "Left eigenvector"
             ζ★::Tevl
-
             "Normal form coefficient ex: (a = 0., b = 1 + 1im)"
             nf::Tnf
-
             "Type bifurcation"
             type::Symbol
         end
@@ -369,7 +360,7 @@ end
 type(::Hopf) = :Hopf
 type(::NeimarkSacker) = :NeimarkSacker
 
-Hopf(x0, p, ω, params, lens, ζ, ζ★, nf) = Hopf(x0, p, ω, params, lens, ζ, ζ★, nf, real(nf.b1) * real(nf.b3) < 0 ? :SuperCritical : :SubCritical)
+Hopf(x0, p, ω, params, lens, ζ, ζ★, nf) = Hopf(x0, nothing, p, ω, params, lens, ζ, ζ★, nf, real(nf.b1) * real(nf.b3) < 0 ? :SuperCritical : :SubCritical)
 
 function Base.show(io::IO, bp::Hopf)
     plens = get_lens_symbol(bp.lens)

@@ -19,20 +19,27 @@ let
         @test eltype(sol.u) == T
     end
 end
+
+# a NaN final residual is reported as a failure to converge
+let
+    prob = BifurcationProblem((x, p) -> fill(NaN, length(x)), [1.0], nothing; J = (x, p) -> ones(1, 1))
+    sol = @test_logs (:error, r"failed to converge") match_mode = :any BK.solve(prob, Newton(), NewtonPar(verbose = true))
+    @test !BK.converged(sol)
+end
 ####################################################################################################
 function test_newton_palc(x0::Vector{T}, p0::T) where T
     @assert eltype(x0) == T
     N = length(x0)
 
     θ = T(0.5)
-    dotθ = BK.DotTheta(dot)
+    BK.DotTheta(dot)
 
     F(x, p) = @. x^3 - 13 * x - p
     Jac(x, p) = diagm(@. 3x^2 - 13)
 
-    z0 = BorderedArray(x0, p0)
-    τ0 = BorderedArray(rand(T, N), convert(T, 0.2))
-    zpred = BorderedArray(x0, convert(T, 0.3))
+    BorderedArray(x0, p0)
+    BorderedArray(rand(T, N), convert(T, 0.2))
+    BorderedArray(x0, convert(T, 0.3))
     optn  = NewtonPar{T, DefaultLS, DefaultEig}(verbose = false, tol = 1e-6)
     optc  = ContinuationPar{T, DefaultLS, DefaultEig}(newton_options = optn, ds = T(0.01), η = 10)
 

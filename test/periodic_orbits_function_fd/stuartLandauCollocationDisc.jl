@@ -278,8 +278,8 @@ let
     println("DEBUG: size(J) = ", size(J))
     println("DEBUG: typeof(J) = ", typeof(J))
     @test BK._eig_floquet_coll((J),2,4,50,2)[1] ≈ BK._eig_floquet_coll(sparse(J),2,4,50,2)[1] atol=1e-10
-    @test BK._eig_floquet_coll_small_n((J),2,4,50,2,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)))[1] ≈ BK._eig_floquet_coll((J),2,4,50,2)[1] atol=1e-10
-    @test BK._eig_floquet_coll_small_n((J),2,4,50,2,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)))[1] ≈ FloquetGEV(DefaultEig(),size(J,1)-1,2)(BK.get_discretization(BK.getprob(br_po)),Jw,2)[1]
+    @test BK._eig_floquet_coll_small_n((J),2,4,50,2,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)), true)[1] ≈ BK._eig_floquet_coll((J),2,4,50,2)[1] atol=1e-10
+    @test BK._eig_floquet_coll_small_n((J),2,4,50,2,BK.COPCACHE(BK.get_discretization(BK.getprob(br_po)), Val(0)), true)[1] ≈ FloquetGEV(DefaultEig(),size(J,1)-1,2)(BK.get_discretization(BK.getprob(br_po)),Jw,2)[1]
 end
 
 ########################################################################
@@ -379,7 +379,7 @@ let
                 br_po_gev = continuation(br, 1, _cont_po,
                     BK.Collocation(20, 5; jacobian = jacPO);
                     δp = 0.1,
-                    use_normal_form = use_nf,
+                    normal_form_kwargs = (detailed = Val(use_nf),),
                     usedeflation = true,
                     eigsolver = useGEV ? BK.FloquetGEV(eig,(20*5+1)*2,2) : BK.FloquetColl(),
                 )
@@ -388,7 +388,7 @@ let
                 br_po = continuation(br, 1, _cont_po,
                     BK.Collocation(20, 5; jacobian = jacPO);
                     δp = 0.1,
-                    use_normal_form = use_nf,
+                    normal_form_kwargs = (detailed = Val(use_nf),),
                     usedeflation = true,
                     eigsolver = BK.FloquetColl(),
                 )
@@ -412,7 +412,7 @@ let
             br_po_adapt = continuation(br, 1, _cont_po,
                 BK.Collocation(20, 5; jacobian = jacPO, meshadapt = true);
                 δp = 0.1,
-                use_normal_form = use_nf,
+                normal_form_kwargs = (detailed = Val(use_nf),),
                 linear_algo = lspo,
                 usedeflation = true,
                 eigsolver = BK.FloquetColl(),

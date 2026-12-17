@@ -48,7 +48,7 @@ end
 
 Base.length(b::BorderedArray{𝒯v, T}) where {𝒯v, T} = length(b.u) + length(b.p)
 Base.length(b::BorderedArray{𝒯v, T}) where {𝒯v, T <: Number} = length(b.u) + 1
-Base.length(u::VI.MinimalVec) = mapreduce(length, +, u.vec)
+Base.length(u::VI.MinimalVec) = mapreduce(length, +, u.vec) # TODO: TYPE PYRACY?
 
 VI.inner(a::BorderedArray, b::BorderedArray) = VI.inner(a.u, b.u) + VI.inner(a.p, b.p)
 
@@ -223,15 +223,16 @@ Initialize a vector like `randn!`.
 """
 _randn(x) = randn!(_copy(x))
 _randn(x::VI.MinimalVec) = randn!(_copy(x.vec))
-_randn!(x::VI.MinimalVec) = (randn!(x.vec);x)
-
 _randn(y::BorderedArray{T, V}) where {T, V} = (x = _copy(y);_randn!(x);x)
+
+_randn!(x) = randn!(x)
+_randn!(x::VI.MinimalVec) = (randn!(x.vec); x)
 
 function _randn!(x::BorderedArray{T, V}) where {T, V}
     _randn!(x.u)
     if V <: Number
         x.p = randn(V)
-    elseif T <: AbstractArray
+    else
         randn!(x.p)
     end
     return x

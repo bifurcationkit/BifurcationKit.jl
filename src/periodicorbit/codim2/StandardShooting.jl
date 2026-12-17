@@ -3,36 +3,43 @@ function d2F(wrapsh::PeriodicOrbitFunctionalSh, x, p, dx1, dx2)
 end
 
 # if the jacobian is matrix based, use transpose
-@inline has_adjoint(::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }) where {Tp, Tj} = ~(Tj <: AbstractJacobianMatrix)
+@inline function has_adjoint(wrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }) where {𝒯p, 𝒯j}
+    disc = get_discretization(wrap)
+    return ~(𝒯j <: AbstractJacobianMatrix) || (isnothing(disc.flow.vjp) == false)
+end
 @inline has_jvp(wrap::PeriodicOrbitFunctionalSh) = has_jvp(get_discretization(wrap))
-
-# this function is necessary for pdtest to work in PDMinimallyAugmented problem
-function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par) where {Tp, Tj}
-    dx -> jacobian_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, 1, dx)
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par) where {𝒯p, 𝒯j}
+    dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, 1, dx)
 end
 
-# this function is necessary for the jacobian of a PDMinimallyAugmented problem
 function jacobian_adjoint_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par)
     dx -> jacobian_adjoint_period_doubling_matrix_free(pbwrap, x, par, dx)
 end
 
-jacobian_adjoint_period_doubling_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, dx) = jacobian_adjoint_pd_nf_matrix_free(pbwrap, x, par, 1, dx)
+jacobian_adjoint_period_doubling_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, dx) = jacobian_adjoint_pd_ns_matrix_free(pbwrap, x, par, 1, dx)
+jacobian_adjoint_neimark_sacker_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, ω, dx) = jacobian_adjoint_pd_ns_matrix_free(pbwrap, x, par, -cis(-ω), dx)
 
-jacobian_adjoint_neimark_sacker_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, ω, dx) = jacobian_adjoint_pd_nf_matrix_free(pbwrap, x, par, -cis(-ω), dx)
-
-# same as above but matrix based
-function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par) where {Tp, Tj <: AbstractJacobianMatrix}
+# matrix-based jacobian of PeriodicOrbitFunctionalSh with PD boundary condition and phase condition
+function jacobian_period_doubling_with_border(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par) where {𝒯p, 𝒯j <: AbstractJacobianMatrix}
     M = get_mesh_size(get_discretization(pbwrap))
     N = div(length(x) - 1, M)
     Jac = jacobian(pbwrap, x, par)
     J = copy(Jac)
     # put the PD boundary condition
     J[end-N:end-1, 1:N] .= LA.I(N)
-    return J[begin:end-1, begin:end-1]
+    return J
+end
+
+# matrix-based jacobian of PeriodicOrbitFunctionalSh with PD boundary condition without phase condition
+function jacobian_period_doubling(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par) where {𝒯p, 𝒯j <: AbstractJacobianMatrix}
+    J = jacobian_period_doubling_with_border(pbwrap, x, par)
+    return J[begin:end-1, begin:end-1] # TODO: we still want a copy?
 end
 
 # matrix free linear operator associated to the monodromy whose zeros are used to detect PD/NS points
-function jacobian_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, α::𝒯, dx) where 𝒯
+# no phase condition is encoded
+@views function jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, α::𝒯, dx) where 𝒯
     sh = get_discretization(pbwrap)
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
@@ -48,21 +55,20 @@ function jacobian_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
     # jacobian of the flow
     dflowDE(_x, _dx, _T) = ForwardDiff.derivative(z -> evolve(sh.flow, _x .+ z .* _dx, par, _T).u, 0)
     dflow(_x, _dx, _T) = dflowDE(_x, real.(_dx), _T) .+ im .* dflowDE(_x, imag.(_dx), _T)
-    dflow(_x, _dx::T, _T) where {T <: AbstractArray{<: Real}} = dflowDE(_x, _dx, _T)
+    dflow(_x, _dx::T, _T) where {T <: AbstractArray{ <: Real}} = dflowDE(_x, _dx, _T)
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
             # call jacobian of the flow, jacobian-vector product
             tmp = dflow(xc[:, ii], dxc[:, ii], sh.ds[ii] * T)
-
             if ii<M
-                outc[:, ii] .= @views tmp .- dxc[:, ip1]
+                outc[:, ii] .= tmp .- dxc[:, ip1]
             else
-                outc[:, ii] .= @views tmp .+ α .* dxc[:, ip1]
+                outc[:, ii] .= tmp .+ α .* dxc[:, ip1]
             end
         end
     else
-        @assert false "WIP! No parallel matrix-free shooting for curve of PD/NS"
+        error("WIP! No parallel matrix-free shooting for curve of PD/NS")
         # call jacobian of the flow, jacobian-vector product
         solOde = jvp(sh.flow, xc, par, dxc, sh.ds .* T)
         for ii in 1:M
@@ -74,7 +80,7 @@ function jacobian_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooti
 end
 
 # matrix free adjoint linear operator associated to the monodromy whose zeros are used to detect PD/NS points
-function jacobian_adjoint_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, α::𝒯, dx) where 𝒯
+@views function jacobian_adjoint_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, α::𝒯, dx) where 𝒯
     sh = get_discretization(pbwrap)
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
@@ -97,15 +103,14 @@ function jacobian_adjoint_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <
             im1 = (ii == 1) ? M : ii-1
             # call jacobian of the flow, jacobian-vector product
             tmp = dflow(xc[:, ii], dxc[:, ii], sh.ds[ii] * T)
-
             if ii==1
-                outc[:, ii] .= @views tmp .+ α .* dxc[:, im1]
+                outc[:, ii] .= tmp .+ α .* dxc[:, im1]
             else
-                outc[:, ii] .= @views tmp .- dxc[:, im1]
+                outc[:, ii] .= tmp .- dxc[:, im1]
             end
         end
     else
-        @assert false "WIP! No parallel adjoint matrix-free shooting for curve of PD/NS"
+        error("WIP! No parallel adjoint matrix-free shooting for curve of PD/NS")
         # call jacobian of the flow, jacobian-vector product
         solOde = jvp(sh.flow, xc, par, dxc, sh.ds .* T)
         for ii in 1:M
@@ -116,44 +121,71 @@ function jacobian_adjoint_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <
     return out
 end
 
-function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par, ω) where {Tp, Tj}
-    dx -> jacobian_pd_nf_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, -cis(ω), dx)
-end
-
-function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par, ω) where {Tp, Tj <: AbstractJacobianMatrix}
+function jacobian_neimark_sacker_with_border(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{Tp, Tj} }, x, par, ω) where {Tp, Tj <: AbstractJacobianMatrix}
     M = get_mesh_size(get_discretization(pbwrap))
     N = div(length(x) - 1, M)
     Jac = jacobian(pbwrap, x, par)
     # put the NS boundary condition
     J = Complex.(copy(Jac))
     J[end-N:end-1, 1:N] .*= cis(ω)
+    return J
+end
+
+function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par, ω) where {𝒯p, 𝒯j <: AbstractJacobianMatrix}
+    J = jacobian_neimark_sacker_with_border(pbwrap, x, par, ω)
     return J[begin:end-1, begin:end-1]
 end
 
-# this function is necessary for the jacobian of a PDMinimallyAugmented problem
+function jacobian_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting{𝒯p, 𝒯j} }, x, par, ω) where {𝒯p, 𝒯j}
+    dx -> jacobian_pd_ns_matrix_free(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, -cis(ω), dx)
+end
+
 function jacobian_adjoint_neimark_sacker(pbwrap::PeriodicOrbitFunctionalSh{ <: Shooting }, x, par, ω)
     dx -> jacobian_adjoint_neimark_sacker_matrix_free(pbwrap, x, par, ω, dx)
 end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# specific test-event function for fold continuation
+function __test_R1_from_fold_shooting(sh::Shooting, v, w)
+    m = get_mesh_size(sh)
+    w1 = get_time_slice(sh, w, m)
+    v1 = get_time_slice(sh, v, 1)
+    return VI.inner(w1, v1)
+end
 
-function continuation(br::AbstractResult{Tkind, Tprob},
-                    ind_bif::Int64,
-                    lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
-                    detect_codim2_bifurcation::Int = 0,
-                    update_minaug_every_step = 1,
-                    kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
+function test_continuous_event_from_fold(iter::ContIterable{FoldPeriodicOrbitCont, <: FoldMAProblem{<: FoldMinimallyAugmentedFormulation{<: PeriodicOrbitFunctionalSh}}}, state)
+    probma = getprob(iter)
+    𝐅 = get_formulation(probma)
+    zu = getx(state)
+    x = getvec(zu, 𝐅)
+    newpar = getparams(iter, state)
+    J = jacobian(𝐅.prob_vf, x, newpar)
+    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J)
+    (;v, w) = _compute_bordered_vectors(𝐅, J, J★)
+    sh = get_discretization(𝐅.prob_vf)
+    𝐅.CP = getp(state.τ)
+    𝐅.BT = __test_R1_from_fold_shooting(sh, v, w)
+    return 𝐅.BT, 𝐅.CP
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function continuation(br::AbstractResult{Tkind, Tprob}, #TODO same function in PeriodicOrbitCollocation
+                      ind_bif::Int64,
+                      lens2::AllOpticTypes,
+                      options_cont::ContinuationPar = getcontparams(br) ;
+                      detect_codim2_bifurcation::Int = 0,
+                      update_minaug_every_step = 1,
+                      kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
     biftype = br.specialpoint[ind_bif].type
-
     # options to detect codim2 bifurcations
     compute_eigen_elements = options_cont.detect_bifurcation > 0
-    _options_cont = detect_codim2_parameters(detect_codim2_bifurcation, options_cont; update_minaug_every_step, kwargs...)
-
-    if biftype == :bp || biftype == :fold
-        return continuation_sh_fold(br, ind_bif, lens2, _options_cont; compute_eigen_elements, update_minaug_every_step, kwargs... )
+    _options_cont = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; update_minaug_every_step, kwargs...)
+    args = (br, ind_bif, lens2, _options_cont)
+    kw = (; compute_eigen_elements, update_minaug_every_step, kwargs...)
+    if biftype == :bp || biftype == :fold # TODO this is strongly type unstable
+        return continuation_sh_fold(args...; kw... )
     elseif biftype == :pd
-        return  continuation_sh_pd(br, ind_bif, lens2, _options_cont; compute_eigen_elements, update_minaug_every_step, kwargs... )
+        return  continuation_sh_pd(args...; kw... )
     elseif biftype == :ns
-        return  continuation_sh_ns(br, ind_bif, lens2, _options_cont; compute_eigen_elements, update_minaug_every_step, kwargs... )
+        return  continuation_sh_ns(args...; kw... )
     end
     error("You passed the bifurcation type = $biftype.\nWe continue only Branch Point /Fold / PD / NS points of periodic orbits for now.")
 end
@@ -164,7 +196,7 @@ $(SIGNATURES)
 Continuation of curve of fold bifurcations of periodic orbits computed using shooting method.
 
 # Arguments
-- `br` branch of periodic orbits computed with a [`Trapeze`](@ref)
+- `br` branch of periodic orbits computed with a [`Shooting`](@ref)
 - `ind_bif` index of the fold point
 - `lens2::AllOpticTypes` second parameter axis
 - `options_cont` parameters to be used by a regular [`continuation`](@ref)
@@ -172,19 +204,12 @@ Continuation of curve of fold bifurcations of periodic orbits computed using sho
 function continuation_sh_fold(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     bdlinsolver = MatrixBLS(),
                     Jᵗ = nothing,
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
-    biftype = br.specialpoint[ind_bif].type
-    bifpt = br.specialpoint[ind_bif]
-
     pbwrap = getprob(br)
-    sh = get_discretization(pbwrap)
-
     options_foldpo = options_cont
-
-    # perform continuation
     br_fold_po = continuation_fold(
         pbwrap,
         br, ind_bif, lens2,
@@ -192,6 +217,7 @@ function continuation_sh_fold(br::AbstractResult{Tkind, Tprob},
         bdlinsolver,
         kind = FoldPeriodicOrbitCont(),
         kwargs...)
+    return _correct_event_labels(br_fold_po)
 end
 
 """
@@ -200,60 +226,22 @@ $(SIGNATURES)
 Continuation of curve of period-doubling bifurcations of periodic orbits computed using shooting method.
 
 # Arguments
-- `br` branch of periodic orbits computed with a [`Trapeze`](@ref)
+- `br` branch of periodic orbits computed with a [`Shooting`](@ref)
 - `ind_bif` index of the PD point
 - `lens2::AllOpticTypes` second parameter axis
 - `options_cont` parameters to be used by a regular [`continuation`](@ref)
 """
-function continuation_sh_pd(br::AbstractResult{Tkind, Tprob},
+@views function continuation_sh_pd(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
-                    start_with_eigen = false,
+                    start_with_eigen = Val(false), # used to filter the option
+                    bdlinsolver = MatrixBLS(),
                     Jᵗ = nothing,
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
-        verbose = get(kwargs, :verbosity, 0) > 0
-
-        bifpt = br.specialpoint[ind_bif]
-        bptype = bifpt.type
-        pdpointguess = pd_point(br, ind_bif)
-
-        # copy the problem for not mutating the one passed by the user
-        pbwrap = getprob(br)
-        sh = deepcopy(get_discretization(pbwrap))
-
-        # get the parameters
-        par_pd = setparam(br, pdpointguess.p)
-
-        # let us compute the eigenspace
-        λ = (br.eig[bifpt.idx].eigenvals[bifpt.ind_ev])
-        verbose && print("├─ computing nullspace of Periodic orbit problem...")
-        ζ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
-        # we normalize it by the sup norm because it could be too small / big in L2 norm
-        # TODO: user defined scaleζ
-        ζ ./= norminf(ζ)
-        verbose && println(" Done!")
-
-
-        # compute the full eigenvector, version with bordered problem
-        ls = options_cont.newton_options.linsolver
-        J = jacobian_period_doubling(pbwrap, bifpt.x, par_pd)
-        rhs = zero(bifpt.x)[begin:end-1]; rhs[end] = 1
-        q, = ls(J, rhs); q ./= norm(q) #≈ ker(J)
-        # p, = ls(transpose(J), rhs); p ./= norm(p)
-        p = copy(q)
-
-        # perform continuation
-        continuation_pd(getprob(br), alg,
-            pdpointguess, setparam(br, pdpointguess.p),
-            getlens(br), lens2,
-            # ζs, ζs_ad,
-            p, q,
-            options_cont;
-            kwargs...,
-            kind = PDPeriodicOrbitCont(),
-            )
+    return _continuation_pd_po(br, ind_bif, lens2, options_cont;
+        alg, start_with_eigen, bdlinsolver, kwargs...)
 end
 
 """
@@ -262,7 +250,7 @@ $(SIGNATURES)
 Continuation of curve of Neimark-Sacker bifurcations of periodic orbits computed using shooting method.
 
 # Arguments
-- `br` branch of periodic orbits computed with a [`Trapeze`](@ref)
+- `br` branch of periodic orbits computed with a [`Shooting`](@ref)
 - `ind_bif` index of the NS point
 - `lens2::AllOpticTypes` second parameter axis
 - `options_cont` parameters to be used by a regular [`continuation`](@ref)
@@ -270,55 +258,11 @@ Continuation of curve of Neimark-Sacker bifurcations of periodic orbits computed
 function continuation_sh_ns(br::AbstractResult{Tkind, Tprob},
                     ind_bif::Int64,
                     lens2::AllOpticTypes,
-                    options_cont::ContinuationPar = br.contparams ;
+                    options_cont::ContinuationPar = getcontparams(br) ;
                     alg = getalg(br),
-                    start_with_eigen = false,
+                    start_with_eigen = Val(false), # used to filter the option
                     bdlinsolver = MatrixBLS(),
                     kwargs...) where {Tkind <: PeriodicOrbitCont, Tprob <: PeriodicOrbitFunctionalSh}
-    bifpt = br.specialpoint[ind_bif]
-    biftype = bifpt.type
-
-    @assert biftype == :ns "We continue only NS points of Periodic orbits for now"
-
-    nspointguess = ns_point(br, ind_bif)
-
-    # copy the problem for not mutating the one passed by the user
-    pbwrap = getprob(br)
-    sh = deepcopy(get_discretization(pbwrap))
-
-    M = get_mesh_size(sh)
-    N = div(length(bifpt.x) - 1, M)
-
-    par_ns = setparam(br, bifpt.param)
-    period = getperiod(sh, bifpt.x, par_ns)
-
-    # compute the eigenspace
-    λₙₛ = br.eig[bifpt.idx].eigenvals[bifpt.ind_ev]
-    ωₙₛ = λₙₛ / 1im
-
-    J = jacobian_neimark_sacker(pbwrap, bifpt.x, par_ns, ωₙₛ)
-    nj = length(bifpt.x) - 1
-    q, = bdlinsolver(J, Complex.(rand(nj)), Complex.(randn(nj)), 0, Complex.(zeros(nj)), 1)
-    q ./= norm(q)
-    p = conj(q)
-
-    ###########
-    # ζ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
-    # # compute the full eigenvector
-    # floquetsolver = br.contparams.newton_options.eigsolver
-    # ζ_a = floquetsolver(Val(:ExtractEigenVector), getprob(br), bifpt.x, setparam(br, bifpt.param), real.(ζ))
-    # ζs = reduce(vcat, ζ_a)
-    # ζs_ad = copy(ζs)
-
-    # perform continuation
-    continuation_ns(getprob(br), alg,
-        nspointguess, setparam(br, nspointguess.p[1]),
-        getlens(br), lens2,
-        p, q,
-        # ζs, copy(ζs_ad),
-        options_cont;
-        kwargs...,
-        bdlinsolver,
-        kind = NSPeriodicOrbitCont(),
-        )
+    return _continuation_ns_po(br, ind_bif, lens2, options_cont;
+        alg, start_with_eigen, bdlinsolver, kwargs...)
 end

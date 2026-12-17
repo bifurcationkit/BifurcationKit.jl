@@ -45,14 +45,10 @@ function COPCACHE(coll::Collocation,
     end
     dim::Int = dim0
     N, m, Ntst = size(coll)
-    n = N
-    nbcoll = n * m
     Npo = length(coll) + 1
 
     Jcoll_tmp = zeros(𝒯, Npo + dim, Npo + dim)
     Jext_tmp  = zeros(𝒯, Ntst * N  + N + 1 + dim, Ntst * N  + N + 1 + dim)
-
-    nⱼ = size(Jcoll_tmp, 1)
 
     COPCACHE{dim, 𝒯, typeof(coll)}(
                                 Jcoll_tmp,
@@ -66,18 +62,18 @@ end
 _getdim(::COPCACHE{dim}) where {dim} = dim
 
 """
-$TYPEDEF
+$(TYPEDEF)
 
 Linear solver based on the condensation of parameters.
 
 # Internal fields
 
-$TYPEDFIELDS
+$(TYPEDFIELDS)
 
 # Constructors
 
-- `COPBLS()`
-- `COPBLS(coll::Collocation; cache::COPCACHE, solver = nothing, J = nothing)`
+- `COPLS()`
+- `COPLS(coll::Collocation)`
 
 # Related
 
@@ -88,18 +84,18 @@ struct COPLS{dim, 𝒯, Tp} <: AbstractDirectLinearSolver
 end
 
 """
-$TYPEDEF
+$(TYPEDEF)
 
 Bordered linear solver based on the condensation of parameters. `dim` in the struct definition is the size of the border counting the phase condition. It is thus `dim = 1` for COPLS and `dim = 2` for the case of arclength continuation of periodic orbits as there are two constraints: the phase and the arclength.
 
 # Internal fields
 
-$TYPEDFIELDS
+$(TYPEDFIELDS)
 
 # Constructors
 
 - `COPBLS()`
-- `COPBLS(coll::Collocation; N = 0, cache::COPCACHE, solver = nothing, J = nothing)`
+- `COPBLS(coll::Collocation; cache::COPCACHE, solver = nothing, J = nothing)`
 
 # Related
 
@@ -136,18 +132,21 @@ Solve the linear system associated with the collocation problem for computing pe
 - `coll::Collocation` collocation problem
 - `J::Matrix`
 - `rhs0::Vector`
+- `cop_cache::COPCACHE{dim}` cache for the COP method
 
 ## Optional arguments
-- `_DEBUG = false` use a debug mode in which the condensation of parameters is performed without an analytical formula.
-- `_USELU = false` use LU factorization instead of gaussian elimination and backward substitution to solve the linear problem.
+- `_DEBUG::Val{debug} = Val(false)` use a debug mode in which the condensation of parameters is performed without an analytical formula.
+- `_USELU::Val{uselu} = Val(false)` use LU factorization instead of gaussian elimination and backward substitution to solve the linear problem.
 """
-@views function solve_cop(coll::Collocation, 
-                          J, 
-                          rhs0, 
+@views function solve_cop(coll::Collocation,
+                          J,
+                          rhs0,
                           cop_cache::COPCACHE{dim}; 
                           _DEBUG::Val{debug} = Val(false), 
                           _USELU::Val{uselu} = Val(false)) where {dim, debug, uselu}
-    @assert size(J, 1) == size(J, 2) == length(rhs0) "The right hand side does not have the right dimension or the jacobian is not square. \nsize(J) = $(size(J)) and \nlength(rhs0) = $(length(rhs0))\n"
+    if !(size(J, 1) == size(J, 2) == length(rhs0))
+        error("The right hand side does not have the right dimension or the jacobian is not square. \nsize(J) = $(size(J)) and \nlength(rhs0) = $(length(rhs0))\n")
+    end
     N, m, Ntst = size(coll)
     nbcoll = N * m
     # size of the periodic orbit problem counting the phase condition.
@@ -155,11 +154,15 @@ Solve the linear system associated with the collocation problem for computing pe
     nⱼ = size(J, 1)
     δn =  nⱼ - Npo # this allows to compute the border side
     @assert δn >= 0
-    @assert δn == dim "δn = $δn and dim = $dim should be equal!\nPass a proper COPCACHE."
+    if !(δn == dim)
+        error("δn = $δn and dim = $dim should be equal!\nPass a proper COPCACHE.")
+    end
 
     # matrix to contain the linear system for the external variables
     Jext = cop_cache.Jext
-    @assert size(Jext, 1) == size(Jext, 2) == (Ntst+1)*N+1+δn "Error with matrix of external variables. Please report this issue on the website of BifurcationKit.\nδn = $δn\nsize(Jext) = $(size(Jext))\n(Ntst+1)*N+1+δn = $((Ntst+1)*N+1+δn)\n\n"
+    if !(size(Jext, 1) == size(Jext, 2) == (Ntst+1)*N+1+δn)
+        error("Error with matrix of external variables. Please report this issue on the website of BifurcationKit.\nδn = $δn\nsize(Jext) = $(size(Jext))\n(Ntst+1)*N+1+δn = $((Ntst+1)*N+1+δn)\n\n")
+    end
     𝒯 = eltype(coll)
     Iₙ = coll.cache.In
 
@@ -169,19 +172,19 @@ Solve the linear system associated with the collocation problem for computing pe
     if debug === true
         P = Matrix{𝒯}(LinearAlgebra.I(nⱼ))
         Jtmp = zeros(𝒯, nbcoll + δn + 1, nbcoll)
-        Fₚ = lu(P); Jcop = Fₚ \ J; rhs = Fₚ \ rhs0
+        Fₚ = LA.lu(P); Jcop = Fₚ \ J; rhs = Fₚ \ rhs0
     end
 
     # we build the linear system for the external variables in Jext and rhs_ext
     rhs_ext = build_external_system!(Jext, Jcop, rhs, cop_cache.rhs_ext, Iₙ, Ntst, nbcoll, Npo, δn, N, m)
 
-    if uselu
+    sol_ext = if uselu
         F = LA.lu(Jext)
-        sol_ext = F \ rhs_ext
+        F \ rhs_ext
     else
         # gaussian elimination plus backward substitution to invert Jext
         _gaussian_elimination_external_pivoted!(Jext, rhs_ext, N, Ntst, δn)
-        sol_ext = _backward_substitution_pivoted(Jext, rhs_ext,cop_cache.sol_ext, N, Ntst, Val(dim))
+        _backward_substitution_pivoted(Jext, rhs_ext,cop_cache.sol_ext, N, Ntst, Val(dim))
     end
 
     return _solve_for_internal_variables(coll, Jcop, rhs, sol_ext, Val(dim))
@@ -193,12 +196,11 @@ $(TYPEDSIGNATURES)
 Copy the matrix J into 𝑱.
 """
 @views function _copy_to_coll!(coll, 𝑱, J, ::Val{dim}) where {dim}
-    nj = size(J, 1)
     N, m, Ntst = size(coll)
     nbcoll = N * m
     In = coll.cache.In
     rgᵢ = 1:(nbcoll+N)
-    @inbounds for iₜ = 1:Ntst
+    @inbounds for _ = 1:Ntst
         𝑱[rgᵢ, rgᵢ] .= J[rgᵢ, rgᵢ]
         rgᵢ = rgᵢ .+ nbcoll 
     end

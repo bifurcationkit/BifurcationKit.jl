@@ -2,7 +2,27 @@ type(::Cusp) = :Cusp
 type(::Bautin) = :Bautin
 type(::ZeroHopf) = :ZeroHopf
 type(::HopfHopf) = :HopfHopf
-type(bp::BogdanovTakens) = :BogdanovTakens
+type(::BogdanovTakens) = :BogdanovTakens
+type(::R1) = :R1
+type(::R2) = :R2
+type(::R3) = :R3
+type(::R4) = :R4
+type(::GPD) = :GPD
+type(::FoldPD) = :FoldPD
+type(::FoldNS) = :FoldNS
+type(::PDNS) = :PDNS
+
+for op in (:R1, :R2, :R3, :R4, :GPD, :FoldPD, :FoldNS, :PDNS)
+    @eval function Base.show(io::IO, bp::$op)
+        printstyled(io, $(String(op)), color=:cyan, bold=true)
+        println(io, " normal form for a map")
+        print(io, "├─ Parameters: ")
+        printstyled(io, bp.params, "\n", bold=true)
+        println(io, "└─ Normal form coefficients:")
+        show(io, bp.nf)
+        println(io)
+    end
+end
 
 function __get_lenses_and_params_codim2(bp)
     lens1, lens2 = bp.lens
@@ -19,8 +39,10 @@ function Base.show(io::IO, bp::Cusp)
     p1 = :β1 == get_lens_symbol(lens1) ? :p1 : :β1
     p2 = :β2 == get_lens_symbol(lens2) ? :p2 : :β2
     println(io, "Normal form: $p1 + $p2⋅A + c⋅A³")
-    c = bp.nf.c
-    println(io, "Normal form coefficient:\n c = $c")
+    if ~isnothing(bp.nf)
+        c = bp.nf.c
+        println(io, "Normal form coefficient:\n c = $c")
+    end
 end
 
 function Base.show(io::IO, bp::Bautin; prefix = "", detailed = false)

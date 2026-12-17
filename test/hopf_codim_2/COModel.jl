@@ -17,15 +17,14 @@ end
 
 let
 par_com = (q1 = 2.5, q2 = 1., q3 = 10., q4 = 0.0675, q5 = 1., q6 = 0.1, k = 0.4)
-
 z0 = [0.001137, 0.891483, 0.062345]
-
-prob = BifurcationProblem(COm, z0, par_com, (@optic _.q2);
+prob = ODEBifProblem(COm, z0, par_com, (@optic _.q2);
+        R01 = BK.AutoDiff(), R02 = BK.AutoDiff(), R11 = BK.AutoDiff(),
         record_from_solution = (x, p; k...) -> (x = x[1], y = x[2], s = x[3]))
 
 opts_br = ContinuationPar(p_min = 0.5, p_max = 2.3, ds = 0.002, dsmax = 0.01, n_inversion = 6, detect_bifurcation = 3, max_bisection_steps = 25, nev = 3, max_steps = 100)
 
-br = continuation(prob, PALC(), opts_br; normC = norminf, bothside = true)
+br = continuation(prob, PALC(), opts_br; normC = norminf, bothside = Val(true))
 
 @test br.kind == BK.EquilibriumCont()
 @test br.specialpoint[2].param ≈ 1.04099606
@@ -41,7 +40,7 @@ sn_codim2 = continuation(br, 3, (@optic _.k),
     detect_codim2_bifurcation = 2,
     update_minaug_every_step = 1,
     # record_from_solution = (u,p; kw...) -> (x = BK.getVec(u)[1] ),
-    bothside = true,
+    bothside = Val(true),
     )
 
 @test sn_codim2.kind == BK.FoldCont()
@@ -53,9 +52,9 @@ sn_codim2 = continuation(br, 3, (@optic _.k),
 @test sn_codim2.specialpoint[3].param ≈ 0.35665351 rtol = 1e-4
 @test sn_codim2.specialpoint[4].param ≈ 0.7223392465523879
 
-@test sn_codim2.specialpoint[2].printsol.k     ≈ 0.971397 rtol = 1e-4
+@test sn_codim2.specialpoint[2].printsol.k  ≈ 0.971397 rtol = 1e-4
 @test sn_codim2.specialpoint[2].printsol.q2 ≈ 1.417628 rtol = 1e-4
-@test sn_codim2.specialpoint[4].printsol.k     ≈ 0.722339 rtol = 1e-4
+@test sn_codim2.specialpoint[4].printsol.k  ≈ 0.722339 rtol = 1e-4
 @test sn_codim2.specialpoint[4].printsol.q2 ≈ 1.161199 rtol = 1e-4
 
 # cusp normal form
@@ -83,7 +82,7 @@ hp_codim2 = continuation(brh, 2, (@optic _.k), ContinuationPar(opts_br, p_min = 
     detect_codim2_bifurcation = 2,
     update_minaug_every_step = 1,
     start_with_eigen = true,
-    bothside = true,
+    bothside = Val(true),
     bdlinsolver = MatrixBLS())
 
 show(hp_codim2)
@@ -112,8 +111,8 @@ hp_from_bt = continuation(sn_codim2, 4 , setproperties(sn_codim2.contparams, ds 
         δp = 1e-5,
         normC = norminf,
         update_minaug_every_step = 1,
-        bothside = true,
-        # record_from_solution = (u,p; kw...) -> (x = BK.getVec(u)[1] ),
+        detect_codim2_bifurcation = 2,
+        bothside = Val(true),
         )
 
 @test hp_from_bt.kind == BK.HopfCont()
@@ -121,23 +120,4 @@ hp_from_bt = continuation(sn_codim2, 4 , setproperties(sn_codim2.contparams, ds 
 @test hp_from_bt.specialpoint[3].type == :gh
 @test hp_from_bt.specialpoint[4].type == :gh
 @test hp_from_bt.specialpoint[5].type == :bt
-# bt = computeNormalForm(sn_codim2, 3; verbose = true)
-#     display(bt.x0)
-#     show(bt)
-# HC = predictor(bt, Val(:HopfCurve), 0.)
-#
-# plot(sn_codim2, vars=(:q2, :k))
-#     _S = LinRange(0, 1e-7, 1000)
-#     plot!([HC.hopf(s)[1] for s in _S], [HC.hopf(s)[2] for s in _S], linewidth=3, label = "Hpred")
-#     plot!(hp_codim2, vars=(:q2, :k), color = :black)
-#
-# HC.ω(0.01)
-#
-# HC = predictor(bt, Val(:HopfCurve), 0.)
-#     HC.EigenVec(0.01)
-#
-#
-# plot(sn_codim2, vars=(:q2, :x))
-#     plot!(hp_codim2, vars=(:q2, :x))
-#     plot!(hp_from_bt, vars=(:q2, :x), marker = :d)
 end

@@ -73,18 +73,15 @@ function gettangent!(state::AbstractContinuationState,
                     ::Bordered, 
                     dotθ)
     (iter.verbosity > 0) && println("Predictor: Bordered")
-    ϵ = getdelta(iter.prob)
     τ = state.τ
     θ = getθ(iter)
     T = eltype(iter)
 
     # dFdl = (F(z.u, z.p + ϵ) - F(z.u, z.p)) / ϵ
-    dFdl = residual(iter.prob, state.z.u, setparam(iter, state.z.p + ϵ))
-    dFdl = minus!!(dFdl, residual(iter.prob, state.z.u, setparam(iter, state.z.p)))
-    dFdl = VI.scale!!(dFdl, 1/ϵ)
+    dFdl = R01(FiniteDifferences(), getprob(iter), state.z.u, setparam(iter, state.z.p))
 
     # compute jacobian at the current solution
-    J = jacobian(iter.prob, state.z.u, setparam(iter, state.z.p))
+    J = jacobian(getprob(iter), state.z.u, setparam(iter, state.z.p))
 
     # extract tangent as solution of the above bordered linear system
     τu, τp, flag, iterl = solve_bls_palc(get_bordered_linsolver(iter),
@@ -158,8 +155,10 @@ end
 internal_adaptation!(alg::Polynomial, swch::Bool) = alg.update = swch
 _shortname(::PALC{Polynomial}) = "PALC [Polynomial]"
 
-function Polynomial(pred, n, k, v0)
-    @assert n<k "k must be larger than the degree of the polynomial"
+function Polynomial(pred::AbstractTangentComputation, n::Int64, k::Int64, v0)
+    if !(n<k)
+        error("k must be larger than the degree of the polynomial")
+    end
     𝒯 = VI.scalartype(v0)
     Polynomial(n, k, zeros(𝒯, k, n+1), pred,
         DataStructures.CircularBuffer{typeof(v0)}(k),  # solutions

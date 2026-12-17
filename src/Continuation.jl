@@ -1,40 +1,59 @@
 import Base: iterate
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# Iterator interface
 """
 $(TYPEDEF)
 
-Define a continuation iterator. This allows for example to do:
+Iterator over the steps of a continuation procedure. Calling [`continuation`](@ref) is equivalent to iterating over a `ContIterable` while saving the states in a [`ContResult`](@ref). Constructing the iterator manually allows a finer control of the continuation procedure:
 
 ```
-iter = ContIterable(prob, alg, opts; kwargs...)
+iter = ContIterable(prob, alg, contparams; kwargs...)
 for state in iter
     println("Continuation step = ", state.step)
 end
 ```
 
-More information is available on the [website](https://bifurcationkit.github.io/BifurcationKitDocs.jl/dev/iterator/)
+The first iteration computes the initial point on the branch, its tangent and its stability. Each subsequent iteration performs one continuation step: Newton correction of the predicted point, step size adaptation and computation of the next predictor. Iteration stops when the number of steps reaches `contparams.max_steps`, when the parameter exits `[p_min, p_max]`, when the corrector fails or when the user requests it (for example via `finalise_solution`, see [`continuation`](@ref)).
+
+# Fields
+
+$(TYPEDFIELDS)
 
 # Useful functions
+- `getprob(iter)` returns the bifurcation problem
+- `getalg(iter)` returns the continuation algorithm
+- `getcontparams(iter)` returns the continuation parameters
 - `setparam(iter, p::Real)` set parameter with lens `iter.prob.lens` to `p`
 - `is_event_active(iter)` whether the event detection is active
 - `compute_eigenelements(iter)` whether to compute eigen elements
 - `save_eigenvectors(iter)` whether to save eigen vectors
-- `getparams(iter)` get full list of continuation parameters
-- `isindomain(iter, p)` whether `p` in is domain [p_min, p_max]. (See [`ContinuationPar`](@ref))
-- `is_on_boundary(iter, p)` whether `p` in is {p_min, p_max}
+- `isindomain(iter, p)` whether `p` is in the domain [p_min, p_max]
+- `is_on_boundary(iter, p)` whether `p` is on the boundary {p_min, p_max}
+- `length(iter)` the maximum number of continuation steps
+
+More information is available on the [website](https://bifurcationkit.github.io/BifurcationKitDocs.jl/dev/iterator/)
 """
-Base.@kwdef struct ContIterable{Tkind <: AbstractContinuationKind, Tprob, Talg, T, S, E, TnormC, Tfinalisesolution, TcallbackN, Tevent} <: AbstractContinuationIterable{Tkind}
+Base.@kwdef struct ContIterable{Tkind <: AbstractContinuationKind, Tprob, Talg <: AbstractContinuationAlgorithm, T, S, E, TnormC, Tfinalisesolution, TcallbackN, Tevent} <: AbstractContinuationIterable{Tkind}
+    "type of solution computed during continuation, e.g. `EquilibriumCont` or `PeriodicOrbitCont`."
     kind::Tkind
+    "bifurcation problem to be continued, see [`BifurcationProblem`](@ref)."
     prob::Tprob
+    "continuation algorithm, e.g. [`PALC`](@ref) or [`MoorePenrose`](@ref)."
     alg::Talg
+    "continuation parameters, see [`ContinuationPar`](@ref)."
     contparams::ContinuationPar{T, S, E}
+    "whether to plot the branch during continuation."
     plot::Bool = false
+    "structure for event detection."
     event::Tevent = nothing
+    "norm used in the nonlinear solver to measure the size of the corrections."
     normC::TnormC
+    "function called at the end of each continuation step, see [`continuation`](@ref)."
     finalise_solution::Tfinalisesolution
+    "callback called after each newton iteration, see [`continuation`](@ref)."
     callback_newton::TcallbackN
+    "level of verbosity, must belong to {0,1,2,3}."
     verbosity::UInt8 = 2
+    "name of the file where the branch is saved if `save_to_file = true` in [`ContinuationPar`](@ref)."
     filename::String
 end
 
@@ -49,7 +68,7 @@ function ContIterable(prob::AbstractBifurcationProblem,
                       finalise_solution = finalise_default,
                       callback_newton = cb_default,
                       event = nothing,
-                      verbosity = 0, 
+                      verbosity = 0,
                       kwargs...) where {T <: Real, S, E}
     if ~isempty(kwargs)
         @error "Unrecognized keyword arguments found."
@@ -73,7 +92,7 @@ function ContIterable(prob::AbstractBifurcationProblem,
                         filename)
 end
 
-Base.eltype(it::ContIterable{Tkind, Tprob, Talg, T}) where {Tkind, Tprob, Talg, T} = T
+Base.eltype(::ContIterable{Tkind, Tprob, Talg, T}) where {Tkind, Tprob, Talg, T} = T
 # getters
 @inline getprob(it::ContIterable) = it.prob
 @inline getlens(it::ContIterable) = getlens(getprob(it))
@@ -88,16 +107,17 @@ setparam(iter::ContIterable, p0) = setparam(getprob(iter), p0)
 # get the linear solver for Continuation
 get_bordered_linsolver(iter::ContIterable) = get_bordered_linsolver(getalg(iter))
 
-@inline is_event_active(it::ContIterable) = !isnothing(it.event) && it.contparams.detect_event > 0
-@inline compute_eigenelements(it::ContIterable) = compute_eigenelements(it.contparams) || (is_event_active(it) && compute_eigenelements(it.event))
-@inline save_eigenvectors(it::ContIterable) = save_eigenvectors(it.contparams)
+@inline is_event_active(it::ContIterable) = !isnothing(it.event) && getcontparams(it).detect_event > 0
+@inline compute_eigenelements(it::ContIterable) = compute_eigenelements(getcontparams(it)) || (is_event_active(it) && compute_eigenelements(it.event))
+@inline save_eigenvectors(it::ContIterable) = save_eigenvectors(getcontparams(it))
 
 @inline getcontparams(it::ContIterable) = it.contparams
-Base.length(it::ContIterable) = it.contparams.max_steps
-@inline isindomain(it::ContIterable, p) = it.contparams.p_min < p < it.contparams.p_max
-@inline is_on_boundary(it::ContIterable, p) = (it.contparams.p_min == p) || (p == it.contparams.p_max)
+@inline geteigensolver(it::ContIterable) = geteigensolver(getcontparams(it))
+Base.length(it::ContIterable) = getcontparams(it).max_steps
+@inline isindomain(it::ContIterable, p) = getcontparams(it).p_min < p < getcontparams(it).p_max
+@inline is_on_boundary(it::ContIterable, p) = (getcontparams(it).p_min == p) || (p == getcontparams(it).p_max)
 # clamp p value
-clamp_predp(p::Number, it::AbstractContinuationIterable) = clamp(p, it.contparams.p_min, it.contparams.p_max)
+clamp_predp(p::Number, it::AbstractContinuationIterable) = clamp(p, getcontparams(it).p_min, getcontparams(it).p_max)
 
 finalise_default(z, tau, step, contResult; k...) = true
 
@@ -113,10 +133,10 @@ end
 """
 $(TYPEDEF)
 
-Mutable structure containing the state of the continuation procedure. The fields are meant to change during the continuation procedure. 
+Mutable structure holding the current state of the continuation procedure: the current solution `z`, its tangent `τ`, the predictor `z_pred` and the current step size `ds`. It is created internally by the iterator [`ContIterable`](@ref) and updated at each continuation step (Newton correction, eigen-solver, step size control, predictor). It is also passed as a keyword argument to user callbacks like `finalise_solution` (see [`continuation`](@ref)).
 
 !!! danger
-    If you mutate these (internal) fields yourself, you can break the continuation procedure. Use the methods below to access the fields knowing that they do not yield copies.
+    If you mutate these (internal) fields yourself, you can break the continuation procedure. Use the methods below to access the fields, knowing that they do not yield copies.
 
 # Internal fields
 
@@ -124,30 +144,31 @@ $(TYPEDFIELDS)
 
 # Useful functions
 - `copy(state)` returns a copy of `state`.
-- `copyto!(dest, state)`  copy `state` into `dest`.
-- `getsolution(state)` returns the current solution (x, p).
+- `copyto!(dest, state)` copy `state` into `dest`.
+- `getsolution(state)` returns the current solution `(x, p)`.
 - `gettangent(state)` return the tangent at the current solution.
 - `getpredictor(state)` return the predictor at the current solution.
 - `getx(state)` returns the x component of the current solution.
 - `getp(state)` returns the p component of the current solution.
-- `get_previous_solution(state)` returns the previous solution (x, p).
+- `get_previous_solution(state)` returns the previous solution `(x, p)`.
 - `getpreviousx(state)` returns the x component of the previous solution.
 - `getpreviousp(state)` returns the p component of the previous solution.
 - `is_stable(state)` whether the current state is stable.
 - `in_bisection(state)` whether the state is in bisection for locating special points.
 - `getparams(iter, state)` return the current parameter set.
+- `return_code(state)` return the return code of the state.
 """
 Base.@kwdef mutable struct ContState{Tv, T, Teigvals, Teigvec, Tcb} <: AbstractContinuationState{Tv}
-    "predictor."
+    "predictor, i.e. the initial guess for the next Newton correction."
     z_pred::Tv
-    "tangent to the curve."
+    "tangent to the curve at the current solution."
     τ::Tv
     "current solution."
     z::Tv
-    "previous solution."
+    "previous solution on the branch."
     z_old::Tv
 
-    "Boolean for newton correction."
+    "whether the newton correction converged at the current continuation step."
     converged::Bool = false
     "Number of newton iteration (in corrector)."
     itnewton::Int64 = 0
@@ -175,14 +196,16 @@ Base.@kwdef mutable struct ContState{Tv, T, Teigvals, Teigvec, Tcb} <: AbstractC
     eigvals::Teigvals = nothing
     "current eigenvectors."
     eigvecs::Teigvec  = nothing
-    "store the current event values."
+    "current and previous values of the event function."
     eventValue::Tcb = nothing
     "whether the state is in bisection for locating special points."
     in_bisection::Bool = false
+    "Return code."
+    retcode::ReturnCode.T = ReturnCode.EmptyReturnCode
 end
 
 function EmptyContState(z::Tvec) where {Tvec} 
-    ContState{Union{Missing, Tvec}, Missing, Nothing, Nothing, Nothing}(;z, τ=missing, z_pred=missing, z_old=missing)
+    ContState{Union{Missing, Tvec}, Missing, Nothing, Nothing, Nothing}(;z, τ = missing, z_pred = missing, z_old = missing)
 end
 
 function Base.copy(state::ContState)
@@ -204,7 +227,8 @@ function Base.copy(state::ContState)
         eigvals             = state.eigvals,
         eigvecs             = state.eigvecs, # can be removed? to save memory?
         eventValue          = state.eventValue,
-        in_bisection        = state.in_bisection
+        in_bisection        = state.in_bisection,
+        retcode             = state.retcode
     )
 end
 
@@ -227,6 +251,7 @@ function Base.copyto!(dest::ContState, src::ContState)
         dest.eigvecs          = src.eigvecs # can be removed? to save memory?
         dest.eventValue       = src.eventValue
         dest.in_bisection     = src.in_bisection
+        dest.retcode          = src.retcode
     return dest
 end
 
@@ -245,16 +270,43 @@ end
 @inline stepsizecontrol(state::AbstractContinuationState) = state.stepsizecontrol
 @inline in_bisection(state::AbstractContinuationState)    = state.in_bisection
 @inline in_bisection(::Nothing) = false
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the [`ReturnCode`](@ref) attached to a continuation state.
+"""
+@inline return_code(state::AbstractContinuationState) = state.retcode
+
+"""
+$(TYPEDSIGNATURES)
+
+Return `true` when the continuation state terminated successfully.
+"""
+@inline successful_retcode(state::AbstractContinuationState) = successful_retcode(return_code(state))
 # there is a dispatch for codim2:
 getparams(iter::AbstractContinuationIterable, state::AbstractContinuationState) = setparam(iter, getp(state))
 
 @inline update_problem!(it::ContIterable, state::ContState) = update!(getprob(it), it, state)
 ####################################################################################################
 # condition for halting the continuation procedure (i.e. when returning false)
-@inline done(it::ContIterable, state::ContState) =
-            (state.step <= it.contparams.max_steps) &&
-            (isindomain(it, getp(state)) || state.step == 0) &&
-            (state.stopcontinuation == false)
+@inline function not_done(it::ContIterable, state::ContState, update_retcode::Bool = true)
+    result = true
+    if ~(state.step <= getcontparams(it).max_steps)
+        update_retcode && (state.retcode = ReturnCode.MaxSteps)
+        result = false
+    elseif ~(isindomain(it, getp(state)) || state.step == 0)
+        update_retcode && (state.retcode = ReturnCode.BoundaryHit)
+        result = false
+    elseif ~(state.stopcontinuation == false)
+        # do not overwrite a specific return code set by the corrector
+        if update_retcode && state.retcode == ReturnCode.EmptyReturnCode
+            state.retcode = ReturnCode.Finalized
+        end
+        result = false
+    end
+    return result
+end
 
 function get_state_summary(it, state::ContState{Tv, T, Teigvals}) where {Tv, T, Teigvals}
     pt = record_from_solution(it, state)
@@ -281,20 +333,20 @@ function save!(br::ContResult,
                 it::AbstractContinuationIterable, 
                 state::AbstractContinuationState)
     @debug "Saving data on the branch" state.step
+    contparams = getcontparams(it)
     # update branch field
     push!(br.branch, get_state_summary(it, state))
     # save solution
-    if it.contparams.save_sol_every_step > 0 && 
-        (mod_counter(state.step, it.contparams.save_sol_every_step) || 
-        ~done(it, state))
-        push!(br.sol, (x = save_solution(it.prob, _copy(getx(state)), setparam(it.prob, getp(state))),
+    if (contparams.save_sol_every_step > 0 &&
+        (mod_counter(state.step, contparams.save_sol_every_step)) ||  ~not_done(it, state, false))
+        push!(br.sol, (x = save_solution(getprob(it), _copy(getx(state)), getparams(it, state)),
                        p = getp(state),
                        step = state.step))
     end
     # save eigen elements
     if compute_eigenelements(it)
-        if mod(state.step, it.contparams.save_eig_every_step) == 0
-            eigvecs = it.contparams.save_eigenvectors ? _copy(state.eigvecs) : _empty(state.eigvecs)
+        if mod(state.step, contparams.save_eig_every_step) == 0
+            eigvecs = contparams.save_eigenvectors ? _copy(state.eigvecs) : _empty(state.eigvecs)
             push!(br.eig, (eigenvals = state.eigvals,
                             eigenvecs = eigvecs,
                             converged = state.convergedEig,
@@ -307,7 +359,8 @@ function plot_branch_cont(contres::ContResult,
                             state::AbstractContinuationState, 
                             iter::ContIterable)
     if iter.plot && mod(state.step, getcontparams(iter).plot_every_step) == 0
-        return plot_branch_cont(contres, 
+        return plot_branch_cont(get_plot_backend(),
+                                contres, 
                                 state, 
                                 iter, 
                                 plot_solution(iter))
@@ -325,7 +378,7 @@ function ContResult(iter::AbstractContinuationIterable,
     return _contresult(iter, state,
                         pt,
                         get_state_summary(iter, state), 
-                        save_solution(iter.prob, _copy(getx(state)), setparam(iter, getp(state))), 
+                        save_solution(getprob(iter), _copy(getx(state)), getparams(iter, state)),
                         getcontparams(iter))
 end
 
@@ -356,11 +409,11 @@ function Base.iterate(it::ContIterable; _verbosity = it.verbosity)
     verbose && printstyled("━"^54*"\n"*"─"^(lalgo÷2)*" ", algo_string, " "*"─"^(lalgo÷2)*"\n\n", bold = true, color = :red)
 
     # newton parameters
-    (;p_min, p_max, max_steps, newton_options, η, ds) = getcontparams(it)
+    (;p_min, p_max, newton_options, η, ds) = getcontparams(it)
 
     if !(p_min <= p₀ <= p_max)
         @error "Initial continuation parameter $(String(get_lens_symbol(getlens(prob)))) = $p₀ must be within bounds [p_min, p_max] = [$p_min, $p_max]"
-        throw("Stopping continuation.")
+        error("Stopping continuation.")
     end
 
     # apply Newton algorithm to initial guess
@@ -373,9 +426,9 @@ function Base.iterate(it::ContIterable; _verbosity = it.verbosity)
                  iterationC = 0,
                  p = p₀)
     if  ~converged(sol₀)
-        printstyled("\nNewton failed to converge for the initial guess on the branch. Residuals:\n", color = :red)
+        printstyled("\nNewton failed to converge for the initial guess on the branch.\nMaybe you can try a different norm (like norminf).\nResiduals:\n", color = :red)
         display(sol₀.residuals)
-        throw("Stopping continuation.")
+        error("Stopping continuation.")
     end
     if verbose
         print("\n──▶ convergence of initial guess = ")
@@ -399,9 +452,10 @@ function Base.iterate(it::ContIterable; _verbosity = it.verbosity)
         printstyled("OK\n\n", color = :green)
         println("──▶ parameter = ", p₀ + ds / η, ", initial step (bis)")
     end
-    return iterate_from_two_points(it, sol₀.u, p₀, 
+    state = iterate_from_two_points(it, sol₀.u, p₀, 
                                        sol₁.u, p₀ + ds / η; 
                                        _verbosity)
+    return state, state
 end
 
 # same as previous function but when two (initial guesses) points are provided
@@ -409,7 +463,8 @@ function iterate_from_two_points(it::ContIterable,
                                     u₀, p₀::T,
                                     u₁, p₁::T; 
                                     _verbosity = it.verbosity) where {T}
-    ds = it.contparams.ds
+    contparams = getcontparams(it)
+    ds = contparams.ds
     z0 = BorderedArray(_copy(u₀), p₀)
     z1 = BorderedArray(_copy(u₁), p₁)
     # Compute the eigenvalues to get the type of eigenvecs type. Required for creating a ContResult.
@@ -431,10 +486,11 @@ function iterate_from_two_points(it::ContIterable,
                         z = z1, # current solution
                         z_old = z0,
                         converged = true,
-                        ds = it.contparams.ds,
+                        ds = contparams.ds,
                         eigvals,
                         eigvecs,
-                        eventValue = (cbval, cbval)
+                        eventValue = (cbval, cbval),
+                        retcode = ReturnCode.EmptyReturnCode
                     )
 
     # initialize the state for the continuation algorithm, at this stage, the tangent is set up
@@ -452,18 +508,18 @@ function iterate_from_two_points(it::ContIterable,
 
     # we update the event function result
     update_event!(it, state)
-    return state, state
+    return state
 end
 
 function Base.iterate(it::ContIterable,
                       state::ContState; 
                       _verbosity = it.verbosity)
-    if !done(it, state) return nothing end
+    if !not_done(it, state) return nothing end
     # the next line is to overwrite verbosity behaviour, for example when locating bifurcations
     verbosity = min(it.verbosity, _verbosity)
     verbose = verbosity > 0; verbose1 = verbosity > 1
 
-    (;step, ds) = state
+    (; step, ds) = state
 
     if verbose
         printstyled("━"^55*"\nContinuation step $step \n", bold = true);
@@ -482,12 +538,13 @@ function Base.iterate(it::ContIterable,
         end
 
         if compute_eigenelements(it)
-            # this computes eigen-elements, store them in state and update the stability indices in state
+            # computes eigen-elements, store them in state and update the stability indices in state
             it_eigen = compute_eigenvalues!(it, state)
             if verbose1
                 printstyled(color=:green,"──▶ Computed ", length(state.eigvals), " eigenvalues in ", it_eigen, " iterations, #unstable = ", state.n_unstable[1], "\n")
             end
         end
+        # update the problem inplace
         state.stopcontinuation = ~update_problem!(it, state)
         state.step += 1
     else
@@ -518,7 +575,7 @@ function continuation!(it::ContIterable, state::ContState, contRes::ContResult)
         # the new solution has been successfully computed
         # we perform saving, plotting, computation of eigenvalues...
         # the case state.step = 0 was just done above
-        if converged(state) && (state.step <= it.contparams.max_steps) && (state.step > 0)
+        if converged(state) && (state.step <= contparams.max_steps) && (state.step > 0)
             # detection of fold points based on parameter monotony, mutates contRes.specialpoint
             # if we detect bifurcations based on eigenvalues, we disable fold detection to avoid duplicates
             if contparams.detect_fold && contparams.detect_bifurcation < 2
@@ -565,6 +622,7 @@ function continuation!(it::ContIterable, state::ContState, contRes::ContResult)
                         status, interval_event = locate_event!(it.event, it, state, it.verbosity > 2)
                     end
                     success, event_pt = get_event_type(it.event, it, state, it.verbosity, status, interval_event)
+                    # we halt continuation as it will mess up the event detection
                     state.stopcontinuation |= ~success
                     event_pt = finalise_event!(event_pt, it.event, it, state, success)
                     if event_pt.type != :none
@@ -595,29 +653,32 @@ function continuation!(it::ContIterable, state::ContState, contRes::ContResult)
 
     plot_branch_cont(contRes, state, it)
 
-    # return current solution in case the corrector did not converge
-    push!(contRes.specialpoint, SpecialPoint(it, state, :endpoint, :converged, (getp(state), getp(state))))
+    # the endpoint converged only if the branch reached p_min or p_max; a run stopped inside the domain gets :guess
+    status = isindomain(it, getp(state)) ? :guess : :converged
+    push!(contRes.specialpoint, SpecialPoint(it, state, :endpoint, status, (getp(state), getp(state))))
+    @reset contRes.retcode = state.retcode
     return contRes
 end
 
-function continuation(it::ContIterable)
+function continuation(iter::ContIterable)
     ## !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
     # The return type of this method, e.g. ContResult
     # is not known at compile time so we
     # use a function barrier
     # this is also true for states (record function, eigenvectors, events, ...)
     ## !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-
-    # we compute the cache for the continuation, i.e. state::ContState
+    # We compute the cache for the continuation, i.e. state::ContState
     # In this call, we also compute the initial point on the branch (and its stability) and the initial tangent
-    state, = iterate(it)
-    isnothing(state) && return nothing
+    state, = iterate(iter)
+    isnothing(state) && return nothing # todo return EmptyBranch(FailedState())
+    return continuation(iter, state)
+end
 
+function continuation(iter::ContIterable, state::ContState)
     # variable to hold the result from continuation, i.e. a branch
-    contRes = ContResult(it, state)
-
+    contresult = ContResult(iter, state)
     # perform the continuation
-    return continuation!(it, state, contRes)
+    return continuation!(iter, state, contresult)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -627,20 +688,20 @@ $(TYPEDSIGNATURES)
 Compute the continuation curve associated to the functional `F` which is stored in the bifurcation problem `prob`. General information is available in [Continuation methods: introduction](https://bifurcationkit.github.io/BifurcationKitDocs.jl/dev/IntroContinuation/).
 
 # Arguments:
-- `prob::AbstractBifurcationFunction` a `::AbstractBifurcationProblem`, typically a  [`BifurcationProblem`](@ref) which holds the vector field and its jacobian. We also refer to  [`BifFunction`](@ref) for more details.
-- `alg` continuation algorithm, for example `Natural(), PALC(), Multiple(),...`. See [algos](https://bifurcationkit.github.io/BifurcationKitDocs.jl/dev/Predictors/)
+- `prob::AbstractBifurcationProblem` a `::AbstractBifurcationProblem`, typically a  [`BifurcationProblem`](@ref) which holds the vector field and its jacobian. We also refer to  [`BifFunction`](@ref) for more details.
+- `alg` continuation algorithm, for example `Natural(), PALC(), Multiple(), ...`. See [algos](https://bifurcationkit.github.io/BifurcationKitDocs.jl/dev/Predictors/)
 - `contparams::ContinuationPar` parameters for continuation. See [`ContinuationPar`](@ref)
 
 # Optional Arguments:
 - `plot = false` whether to plot the solution/branch/spectrum while computing the branch
-- `bothside = true` compute the branches on the two sides of the initial parameter value `p0`, merge them and return it.
+- `bothside = Val(false)` compute the branches on the two sides of the initial parameter value `p0`, merge them and return it.
 - `normC = norm` norm used in the nonlinear solves
 - `filename` to save the computed branch during continuation. The identifier .jld2 will be appended to this filename. This requires `using JLD2`.
 - `callback_newton` callback for newton iterations. See docs of [`solve`](@ref). For example, it can be used to change the preconditioners. It can also be used to limit residuals and parameter steps, see [`cbMaxNorm`](@ref) and [`cbMaxNormAndΔp`](@ref)
-- `finalise_solution = (z, tau, step, contResult; kwargs...) -> true` Function called at the end of each continuation step. Can be used to alter the continuation procedure (stop it by returning `false`), save personal data, plot... The notations are `z = BorderedArray(x, p)` where `x` (resp. `p`) is the current solution (resp. parameter value), `tau::BorderedArray` is the tangent at `z`, `step::Int` is the index of the current continuation step and `contResult` is the current branch but before saving the current `state` to it! For advanced use:
-    - the state `state::ContState` of the continuation iterator is passed in `kwargs`. This can be used for testing whether this is called from bisection for locating bifurcation points / events: `in_bisection(state)` for example. This allows to escape some personal code in this case.
-    Note that you can have a better control over the continuation procedure by using an iterator, see [Iterator Interface](@ref).
-    - the iterator `iter::ContIterable` of the continuation is passed in `kwargs`.
+- `finalise_solution = (z, tau, step, contResult; state, iter, kwargs...) -> true` Function called at the end of each continuation step. Can be used to alter the continuation procedure (stop it by returning `false`), save personal data, plot... The notations are `z = BorderedArray(x, p)` where `x` (resp. `p`) is the current solution (resp. parameter value), `tau::BorderedArray` is the tangent at `z`, `step::Int` is the index of the current continuation step and `contResult` is the current branch but before saving the current `state` to it! For advanced use:
+
+      - the state `state::ContState` of the continuation iterator is passed in `kwargs`. This can be used for testing whether this is called from bisection for locating bifurcation points / events: `in_bisection(state)` for example. This allows to escape some personal code in this case.
+      - the iterator `iter::ContIterable` of the continuation is passed in `kwargs`.
 - `verbosity::Int = 0` controls the amount of information printed during the continuation process. Must belong to `{0,1,2,3}`. In case `contparams.newton_options.verbose = false`, the following is valid (otherwise the newton iterations are shown). Each case prints more information than the previous one:
     - case 0: print nothing
     - case 1: print basic information about the continuation: used predictor, step size and parameter values
@@ -657,52 +718,58 @@ Compute the continuation curve associated to the functional `F` which is stored 
 
 !!! tip "Debug mode"
     Use debug mode to access more information about the progression of the continuation run, like iterative solvers convergence, problem update, ...
+
+!!! tip "More control"
+    Note that you can have a better control over the continuation procedure by using an iterator, see [Iterator Interface](@ref).
 """
 function continuation(prob::AbstractBifurcationProblem,
                       alg::AbstractContinuationAlgorithm,
                       contparams::ContinuationPar;
-                      linear_algo = nothing,
-                      bothside::Bool = false,
                       kwargs...)
-    _continuation(prob, alg, contparams; linear_algo, bothside, kwargs...)
+    _continuation(prob, alg, contparams; kwargs...)
 end
 
+# the use of _continuation is to allow for dispatch and allow pre-treatment before _continuation 
 function _continuation(prob::AbstractBifurcationProblem,
                       alg::AbstractContinuationAlgorithm,
                       contparams::ContinuationPar;
                       linear_algo = nothing,
-                      bothside::Bool = false,
-                      kwargs...)
+                      bothside::Val{bothside_type} = Val(false),
+                      kwargs...) where {bothside_type}
     # Note that bothside and kwargs are parameters that are easy to switch for debug/plot purposes. 
     # They could have been placed in ContinuationPar but it would have been less convenient.
-    # Init the continuation parameters
     contparams = init(contparams, prob, alg)
+    contparams_fwd = contparams
 
     # update the parameters of alg
     # in the case of PALC, it creates a bordered linear solver based on the newton linear solver provided by the user
-    alg = update(alg, contparams, linear_algo)
+    alg = update(alg, contparams_fwd, linear_algo)
 
     # perform continuation
-    itfwd = ContIterable(prob, alg, contparams; kwargs...)
-    if bothside
-        # we deepcopy the iterator here because some problems
-        # are changed inplace like in Min. Aug. problems or 
-        # periodic orbits computation
-        itbwd = deepcopy(itfwd)
-        @reset itbwd.contparams.ds = -contparams.ds
-
-        resfwd = continuation(itfwd)
-        resbwd = continuation(itbwd)
+    itfwd = ContIterable(prob, alg, contparams_fwd; kwargs...)
+    if bothside_type
+        # we first run the two newton steps to get the crude tangent and solutions
+        initial_cont_state, = iterate(itfwd)
+        initial_parameters = setparam(getprob(itfwd), getp(initial_cont_state))
+        initial_solution = save_solution(itfwd.prob, _copy(getx(initial_cont_state)), initial_parameters)
+        # forward continuation
+        resfwd = continuation(itfwd, copy(initial_cont_state))
+        # backward continuation
+        initial_cont_state.ds *= -1
+        itbwd = ContIterable(prob, alg, contparams_fwd; kwargs...)
+        restore_problem!(getprob(itbwd), initial_solution, initial_parameters)
+        update_predictor!(initial_cont_state, itbwd)
+        resbwd = continuation(itbwd, initial_cont_state)
+        # merge results
         contresult = _merge(resfwd, resbwd) # TYPE-UNSTABLE?
-
         # we have to update the branch if saved on a file
-        itfwd.contparams.save_to_file && save_to_file(itfwd, contresult)
+        # basically this removes "branchfw" or "branchbw" in file and append "branch"
+        getcontparams(itfwd).save_to_file && save_to_file(itfwd, contresult)
         return contresult
     else
         contresult = continuation(itfwd)
         # we have to update the branch if saved on a file,
-        # basically this removes "branchfw" or "branchbw" in file and append "branch"
-        itfwd.contparams.save_to_file && save_to_file(itfwd, contresult)
+        getcontparams(itfwd).save_to_file && save_to_file(itfwd, contresult)
         return contresult
     end
 end

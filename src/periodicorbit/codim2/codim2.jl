@@ -2,12 +2,7 @@ function d2PO(f, x, dx1, dx2)
    return ForwardDiff.derivative(t2 -> ForwardDiff.derivative( t1 -> f(x .+ t1 .* dx1 .+ t2 .* dx2,), 0), 0)
 end
 
-function get_periodic_orbit(br::AbstractResult{ <: AbstractTwoParamPeriodicOrbitCont}, ind::Int)
-    𝐌𝐚 = get_formulation(getprob(br))
-    wrappo = get_wrap_po(𝐌𝐚)
-    disc = get_discretization(wrappo)
-    return get_periodic_orbit(disc, get_solution(br.sol[ind].x), setparam(br, br.sol[ind].p))
-end
+d3PO(f, x, dx1, dx2, dx3) = ForwardDiff.derivative(t -> d2PO(f, x .+ t .* dx3, dx1, dx2), 0)
 
 for (op, at) in (
            (:NeimarkSackerMinimallyAugmentedFormulation, AbstractMinimallyAugmentedFormulation_Hopf_NS),
@@ -30,7 +25,6 @@ for (op, at) in (
                            Sa <: AbstractLinearSolver,
                            Sbd <: AbstractBorderedLinearSolver,
                            Sbda <: AbstractBorderedLinearSolver,
-                           Tmass,
                            Tnorm,
                            Tnewton} <: $at{Tprob}
             "Functional F(x, p) - vector field - with all derivatives"
@@ -69,14 +63,12 @@ for (op, at) in (
             linbdsolverAdjoint::Sbda
             "wether to use the hessian of prob_vf"
             usehessian::Bool
-            "wether to use a mass matrix M for studying M⋅∂tu = F(u), default = I"
-            massmatrix::Tmass
             "norm to normalize vector in update or test"
             norm::Tnorm
             "Update the problem every such step"
             update_minaug_every_step::Int
             "Compute the PO normal forms with Poincaré Return Map?"
-            prm::Bool
+            prm::Bool # TODO: Val{prm_type}
             "Newton options for normal form based on Poincaré Return Map"
             newton_options::Tnewton
         end
@@ -97,10 +89,9 @@ for (op, at) in (
                         linbdsolver = MatrixBLS(); 
                         linsolve_adjoint = linsolve,
                         usehessian = true, 
-                        massmatrix = LinearAlgebra.I,
                         linbdsolve_adjoint = linbdsolver,
                         _norm = norm,
-                        update_minaug_every_step = 0,
+                        update_minaug_every_step = 1,
                         newton_options = nothing,
                         prm = false)
             # determine scalar type associated to vectors a and b
@@ -116,16 +107,15 @@ for (op, at) in (
                         real(one(𝒯)),     # R2
                         real(one(𝒯)),     # R3
                         real(one(𝒯)),     # R4
-                        linsolve, linsolve_adjoint, linbdsolver, linbdsolve_adjoint, usehessian, massmatrix, _norm, update_minaug_every_step, prm, newton_options)
+                        linsolve, linsolve_adjoint, linbdsolver, linbdsolve_adjoint, usehessian, _norm, update_minaug_every_step, prm, newton_options)
         end
 
         # empty constructor, mainly used for dispatch
         function $op(prob ;linsolve = DefaultLS(), 
                     linbdsolver = MatrixBLS(), 
                     usehessian = true, 
-                    massmatrix = LinearAlgebra.I,
                     _norm = norm,
-                    update_minaug_every_step = 0,
+                    update_minaug_every_step = 1,
                     newton_options = nothing,
                     prm = false)
             a = b = 0.
@@ -141,33 +131,58 @@ for (op, at) in (
                         real(one(𝒯)),     # R2
                         real(one(𝒯)),     # R3
                         real(one(𝒯)),     # R4
-                        linsolve, linsolve, linbdsolver, linbdsolver, usehessian, massmatrix, _norm, update_minaug_every_step, prm, newton_options)
+                        linsolve, linsolve, linbdsolver, linbdsolver, usehessian, _norm, update_minaug_every_step, prm, newton_options)
         end
     end
 end
-
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+for fn in (:get_periodic_orbit, :getperiod)
+    @eval begin
+        $fn(ns::NSMAProblem,u, p) = $fn(get_wrap_po(ns), u, p)
+        $fn(pd::PDMAProblem,u, p) = $fn(get_wrap_po(pd), u, p)
+        $fn(lpc::FoldMAProblem{ <: FoldMinimallyAugmentedFormulation{Tprob}}, u, p) where {Tprob <: AbstractPeriodicOrbitProblem} = $fn(get_wrap_po(lpc), u, p)
+    end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 get_wrap_po(𝐏𝐛::FoldMAProblem) = get_wrap_po(𝐏𝐛.prob)
 get_wrap_po(𝐌𝐚::FoldMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.prob_vf)
 get_wrap_po(𝐌𝐚::PeriodDoublingMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.prob_vf)
 get_wrap_po(𝐌𝐚::NeimarkSackerMinimallyAugmentedFormulation) = get_wrap_po(𝐌𝐚.prob_vf)
-
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function __get_curve_type_for_show(br::ContResult{ <: AbstractTwoParamPeriodicOrbitCont })
+    name = string(typeof(getkind(br)).name.name)
+    if get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalColl
+        return name * " [Collocation]"
+    elseif get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalSh
+        return name * " [Collocation]"
+    elseif get_wrap_po(getprob(br)) isa PeriodicOrbitFunctionalTrap
+        return name * " [Trapeze]"
+    end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 __wrap_po(prob::Collocation, args...) = PeriodicOrbitFunctionalColl(prob, args...)
 __wrap_po(prob::Shooting, args...) = PeriodicOrbitFunctionalSh(prob, args...)
 __wrap_po(prob::Trapeze, args...) = PeriodicOrbitFunctionalTrap(prob, args...)
-
-function is_supercritical(br::AbstractResult{<:NeimarkSackerMinimallyAugmentedFormulation}, ind::Int)
-    real(br.CH[ind]) < 0
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+jacobian_period_doubling(::PeriodicOrbitFunctionalTrap, x, par) = error("Period-doubling jacobian not implemented for the Trapeze discretization. Use Shooting or Collocation.")
+jacobian_neimark_sacker(::PeriodicOrbitFunctionalTrap, x, par, ω) = error("Neimark-Sacker jacobian not implemented for the Trapeze discretization. Use Shooting or Collocation.")
+jacobian_adjoint_period_doubling(::PeriodicOrbitFunctionalTrap, x, par) = error("Adjoint period-doubling jacobian not implemented for the Trapeze discretization. Use Shooting or Collocation.")
+jacobian_adjoint_neimark_sacker(::PeriodicOrbitFunctionalTrap, x, par, ω) = error("Adjoint Neimark-Sacker jacobian not implemented for the Trapeze discretization. Use Shooting or Collocation.")
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+is_supercritical(br::AbstractResult{<: NSPeriodicOrbitCont}, ind::Int) = real(br.CH[ind]) < 0
+is_supercritical(br::AbstractResult{<: PDPeriodicOrbitCont}, ind::Int) = real(br.GPD[ind]) < 0
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function test_discrete_event_from_fold(::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state) #TODO: really necessary?
+    return 1 # this disable ZH detection and labelling from Fold-PO continuation
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function _correct_event_labels(contres::ContResult{<: Union{FoldPeriodicOrbitCont, PDPeriodicOrbitCont, NSPeriodicOrbitCont}})
-    if contres.prob.prob isa FoldMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :R1, :hopf => :foldNS, :fold => :cusp, :nd => :nd, :pd => :foldpd, :bt => :R1, :zh => :R1, :btcusp => :R1)
-    elseif contres.prob.prob isa PeriodDoublingMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :foldFlip, :hopf => :pdNS, :pd => :R2, :gpdR2 => :R2)
-    elseif contres.prob.prob isa NeimarkSackerMinimallyAugmentedFormulation
-        conversion = Dict(:bp => :foldNS, :hopf => :nsns, :pd => :pdNS, :R1ch => :R1, :fold => :R1)
-    else
-        throw("Error! this should not occur. Please open an issue on the website of BifurcationKit.jl")
+    conversion = if get_formulation(getprob(contres)) isa FoldMinimallyAugmentedFormulation
+        Dict(:bp => :R1, :ns => :foldNS, :fold => :cusp, :nd => :nd, :pd => :foldpd, :bt => :R1, :btcusp => :R1)
+    elseif get_formulation(getprob(contres)) isa PeriodDoublingMinimallyAugmentedFormulation
+        Dict(:bp => :foldpd, :ns => :pdNS, :pd => :R2)
+    elseif get_formulation(getprob(contres)) isa NeimarkSackerMinimallyAugmentedFormulation
+        Dict(:bp => :foldNS, :ns => :nsns, :pd => :pdNS, :R1ch => :R1, :fold => :R1)
     end
     for (ind, bp) in pairs(contres.specialpoint)
         if bp.type in keys(conversion)
@@ -181,14 +196,9 @@ end
 for at in (:AbstractWrapperPeriodicOrbitProblem, :AbstractWrapperPODifferentialProblem)
     @eval begin
         function __user_record_solution_periodic_orbit(pbwrap::$at, ::NoUserPassedFunction, iter::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state)
-            prob_po = get_discretization(pbwrap)
-            𝐌𝐚 = get_formulation(getprob(iter))
-            u = getx(state)
-            p = getp(state)
-
-            po = getvec(u, 𝐌𝐚)
-            period = getperiod(prob_po, po, nothing)
-            return (;period)
+            po = getvec(getx(state), get_formulation(getprob(iter)))
+            period = getperiod(get_discretization(pbwrap), po, nothing)
+            return (; period)
         end
     end
 end
@@ -201,37 +211,45 @@ function __user_record_solution_periodic_orbit(pbwrap::AbstractWrapperPOFiniteDi
     return pbwrap.recordFromSolution(po, (prob = get_discretization(pbwrap), p = p); iter, state)
 end
 
-# shooting functional
-# we pass the full parameters updated at the bifurcation point
 function __user_record_solution_periodic_orbit(pbwrap, ::UserPassedFunction, iter::ContIterable{ <: AbstractTwoParamPeriodicOrbitCont}, state)
-    probma = getprob(iter)
-    𝐌𝐚 = get_formulation(probma)
-    lens1, lens2 = get_lenses(probma)
+    𝐌𝐚 = get_formulation(getprob(iter))
     u = getx(state)
-
-    p2 = getp(state)
-    p1 = get_parameter(u, 𝐌𝐚)
-    par = getparams(probma)
-    newpar = set(par, lens1, p1)
-    newpar = set(newpar, lens2, p2)
-
-    po = getvec(u, 𝐌𝐚)
+    newpar = getparams(iter, state)
+    po = getvec(u, 𝐌𝐚) # periodic orbit
     return pbwrap.recordFromSolution(po, (prob = get_discretization(pbwrap), p = newpar); iter, state)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(TYPEDSIGNATURES)
+
+Automatic branch switching at a codim 2 bifurcation point (Bautin, Zero-Hopf or Hopf-Hopf) detected on a curve of Fold / Hopf points, to a curve of Fold / Neimark-Sacker bifurcation points of periodic orbits.
+
+# Arguments
+- `br` branch of Fold or Hopf points computed with [`continuation`](@ref)
+- `ind_bif` index of the codim 2 bifurcation point in `br`
+- `options_cont` continuation parameters for the bifurcated curve of periodic orbits
+- `disc` discretization used to compute periodic orbits, see [Periodic orbits based on orthogonal collocation](@ref) or [Periodic orbits based on the shooting method](@ref)
+
+# Optional arguments
+- `detect_codim2_bifurcation::Int = 0` whether to detect codim 2 bifurcation points on the bifurcated curve, see [`continuation`](@ref)
+- `normal_form_kwargs = ()` `NamedTuple` of keyword arguments passed to [`get_normal_form`](@ref). For example, use `normal_form_kwargs = (detailed = Val(false),)` to skip the computation of the normal form coefficients.
+- `kwargs` optional arguments passed to [`continuation`](@ref), e.g. `δp` and `ampfactor` used to build the initial guess on the bifurcated curve
+"""
 function continuation(br::AbstractResult{Tkind, Tprob},
                       ind_bif::Int,
                       options_cont::ContinuationPar,
                       disc::AbstractBoundaryValueDiscretization;
                       detect_codim2_bifurcation::Int = 0,
-                      autodiff = true,
+                      normal_form_kwargs = (),
                       kwargs...) where {Tkind, Tprob <: Union{FoldMAProblem, HopfMAProblem}}
     verbose = get(kwargs, :verbosity, 0) > 1 ? true : false
     verbose && (println("──▶ Considering bifurcation point:"); _show(stdout, br.specialpoint[ind_bif], ind_bif))
-    nf = get_normal_form(getprob(br), br, ind_bif; detailed = Val(true), autodiff)
-    _contParams = detect_codim2_parameters(detect_codim2_bifurcation, options_cont; kwargs...)
-    @reset _contParams.newton_options.eigsolver = getsolver(_contParams.newton_options.eigsolver)
-    return _continuation(nf, br, _contParams, disc; kwargs...)
+    nf = get_normal_form(getprob(br), br, ind_bif; 
+                nev = options_cont.nev,
+                normal_form_kwargs...)
+    cont_params = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+    @reset cont_params.newton_options.eigsolver = getsolver(geteigensolver(cont_params))
+    return _continuation(nf, br, cont_params, disc; kwargs...)
 end
 
 function _continuation(gh::Bautin, 
@@ -239,14 +257,10 @@ function _continuation(gh::Bautin,
                         _contParams::ContinuationPar,
                         discPO::AbstractBoundaryValueDiscretization;
                         alg = getalg(br),
-                        linear_algo = nothing,
                         δp = nothing, ampfactor::Real = 1,
-                        nev::Int = _contParams.nev,
-                        detect_codim2_bifurcation::Int = 0,
                         Teigvec = _getvectortype(br),
                         normC = norm,
-                        Jᵗ = nothing,
-                        bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+                        bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...) where {Tkind, Tprob <: HopfMAProblem}
@@ -279,7 +293,7 @@ function _continuation(gh::Bautin,
             "\n├─── period      T = ", 2pi / pred.ω, " (from T = $(2pi / pred0.ω))",
             "\n├─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -289,9 +303,6 @@ function _continuation(gh::Bautin,
 
     jac = _generate_jacobian(discPO, discPO.jacobian, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
     pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, record_po)
-    # we have to change the bordered linearsolver to cope with our type FloquetWrapper
-    options = _contParams.newton_options
-    _linear_algo = isnothing(linear_algo) ?  MatrixBLS() : linear_algo
 
     contParams = _contParams
 
@@ -329,15 +340,10 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
             discPO::AbstractBoundaryValueDiscretization;
             whichns::Int = 1,
             alg = getalg(br),
-            linear_algo = nothing,
             δp = nothing, ampfactor::Real = 1,
-            nev::Int = _contParams.nev,
-            detect_codim2_bifurcation::Int = 0,
             Teigvec = _getvectortype(br),
-            scaleζ = norm,
-            Jᵗ = nothing,
-            eigsolver = FloquetQaD(getsolver(_contParams.newton_options.eigsolver)),
-            bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+                        eigsolver = FloquetQaD(getsolver(geteigensolver(_contParams))),
+            bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
             record_from_solution = nothing,
             plot_solution = nothing,
             kwargs...) where {Tkind, Tprob <: Union{HopfMAProblem}}
@@ -359,11 +365,9 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
     orbitguess_a = [_orbit(t - ϕ) for t in LinRange(0, 2pi, M + 1)[begin:M]]
 
     # extract the vector field and use it possibly to affect the PO functional
-    # TODO improve the following
     lens1, lens2 = hh.lens
     _params = whichns == 1 ? pred.params1 : pred.params2
-    newparams = set(hh.params, lens1, _params[1])
-    newparams = set(newparams, lens2, _params[2])
+    newparams = _set(hh.params, (lens1, lens2), (_params[1], _params[2]))
 
     prob_ma = get_formulation(getprob(br))
     prob_vf = re_make(prob_ma.prob_vf, params = newparams)
@@ -380,7 +384,7 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
         "\n├─── period         T = ", period, " (from T = $(period0))",
         "\n└─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -393,8 +397,6 @@ function _continuation(hh::HopfHopf, br::AbstractResult{Tkind, Tprob},
 
     jac = _generate_jacobian(discPO, discPO.jacobian, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
     pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, record_po)
-
-    options = _contParams.newton_options
 
     # create fold point guess
     ωₙₛ = whichns == 1 ? pred.k1 : pred.k2
@@ -450,15 +452,12 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
                         discPO::AbstractBoundaryValueDiscretization;
                         whichns::Int = 1,
                         alg = getalg(br),
-                        linear_algo = nothing,
                         δp = nothing, ampfactor::Real = 1,
-                        nev::Int = _contParams.nev,
-                        detect_codim2_bifurcation::Int = 0,
                         Teigvec = _getvectortype(br),
-                        scaleζ = norm,
-                        Jᵗ = nothing,
-                        eigsolver = FloquetQaD(getsolver(_contParams.newton_options.eigsolver)),
-                        bdlinsolver::AbstractBorderedLinearSolver = getprob(br).prob.linbdsolver,
+            eigsolver = FloquetQaD(getsolver(geteigensolver(_contParams))),
+                        bdlinsolver::AbstractBorderedLinearSolver = get_formulation(getprob(br)).linbdsolver,
+                        record_from_solution = nothing,
+                        plot_solution = nothing,
                         kwargs...) where {Tkind, Tprob <: Union{HopfMAProblem, FoldMAProblem}}
     ~(whichns in (1,2)) && error("This parameter must belong to {1,2}.")
     verbose = get(kwargs, :verbosity, 0) > 1 ? true : false
@@ -480,10 +479,9 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
 
     # extract the vector field and use it possibly to affect the PO functional
     lens1, lens2 = zh.lens
-    newparams = set(zh.params, lens1, _params[1])
-    newparams = set(newparams, lens2, _params[2])
+    newparams = _set(zh.params, (lens1, lens2), _params)
 
-    prob_ma = getprob(br).prob
+    prob_ma = get_formulation(getprob(br))
     prob_vf = re_make(prob_ma.prob_vf, params = newparams)
 
     ~(lens1 == getlens(prob_vf)) && error("Please open an issue on the website of BifurcationKit")
@@ -492,11 +490,6 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
     vp = zh.ζ[2]
     discPO, orbitguess = re_make(discPO, prob_vf, zh, vp, orbitguess_a, period; orbit = _orbit)
 
-    # @show size(orbitguess) size(discPO) length(discPO)
-    # xtt = getPeriodicOrbit(discPO,orbitguess,0)
-    # plot(xtt.t, xtt.u') |> display
-    # return
-
     verbose && printstyled(color = :green, "━"^61*
     "\n┌─ Start branching from Zero-Hopf bifurcation point to curve of Neimark-Sacker bifurcations of periodic orbits.",
     "\n├─── Zero-Hopf params = ", pred0.params,
@@ -504,27 +497,18 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
     "\n├─── period         T = ", period, " (from T = $(period0))",
     "\n└─ Method = \n", discPO, "\n")
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
     contParams = compute_eigenelements(_contParams) ? (@set _contParams.newton_options.eigsolver = eigsolver) : _contParams
 
     # change the user provided functions by passing discPO in its parameters
-    # _finsol = modify_po_2params_finalise(discPO, kwargs, NeimarkSackerProblemMinimallyAugmented(discPO))
-    _recordsol = modify_po_record(discPO, kwargs, getparams(discPO), getlens(discPO))
-    _plotsol = modify_po_plot(discPO, kwargs)
+    record_po = RecordForPeriodicOrbits(record_from_solution, nothing)
+    _plotsol = modify_po_plot(discPO, getparams(discPO), getlens(discPO); plot_solution)
 
-    jac = generate_jacobian(discPO, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
-    pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, _recordsol)
-
-    # we have to change the Bordered linearsolver to cope with our type FloquetWrapper
-    options = _contParams.newton_options
-    _linear_algo = isnothing(linear_algo) ?  MatrixBLS() : linear_algo
-    linear_algo = @set _linear_algo.solver = FloquetWrapperLS(_linear_algo.solver)
-    alg = update(alg, _contParams, linear_algo)
-
-    contParams = (@set contParams.newton_options.linsolver = FloquetWrapperLS(options.linsolver));
+    jac = _generate_jacobian(discPO, discPO.jacobian, orbitguess, getparams(discPO); δ = getdelta(prob_vf))
+    pbwrap = __wrap_po(discPO, jac, orbitguess, _plotsol, record_po)
 
     # create fold point guess
     ωₙₛ = pred.k
@@ -534,14 +518,14 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
     if pbwrap isa PeriodicOrbitFunctionalColl
         @debug "Collocation, get borders"
         jac = jacobian(pbwrap, orbitguess, getparams(pbwrap))
-        J = Complex.(copy(_get_matrix(jac)))
+        J = Complex.(copy(jac))
         nj = size(J, 1)
         J[end, :] .= rand(nj) #must be close to eigensapce
         J[:, end] .= rand(nj)
         J[end, end] = 0
         # enforce NS boundary condition
         N, m, Ntst = size(discPO)
-        J[end-N:end-1, end-N:end-1] .= UniformScaling(cis(ωₙₛ))(N)
+        J[end-N:end-1, end-N:end-1] .= LA.UniformScaling(cis(ωₙₛ))(N)
 
         rhs = zeros(nj); rhs[end] = 1
         q = J  \ rhs; q = q[begin:end-1]; q ./= norm(q) #≈ ker(J)
@@ -569,8 +553,381 @@ function _continuation(zh::ZeroHopf, br::AbstractResult{Tkind, Tprob},
         kind = NSPeriodicOrbitCont(),
         kwargs...,
         plot_solution = _plotsol,
-        bdlinsolver = FloquetWrapperBLS(bdlinsolver),
+        bdlinsolver,
         # finalise_solution = _finsol
     )
     return Branch(branch, zh)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# shared implementation for the continuation of PD curves of periodic orbits
+function _continuation_pd_po(br, ind_bif::Int64, lens2::AllOpticTypes,
+        options_cont::ContinuationPar;
+        alg = getalg(br),
+        start_with_eigen = Val(false),
+        bdlinsolver = MatrixBLS(),
+        prm::Bool = getprob(br) isa PeriodicOrbitFunctionalSh,
+        kwargs...)
+    bifpt = br.specialpoint[ind_bif]
+    if !(bifpt.type == :pd)
+        error("The provided index does not refer to a PD point")
+    end
+
+    par = setparam(br, bifpt.param)
+    pointguess = pd_point(br, ind_bif)
+
+    powrap = deepcopy(getprob(br))
+    restore_problem!(powrap, bifpt.x, par)
+    x0 = saved_solution(pointguess.u)
+
+    (; ζ, ζad) = _init_pd_vectors_minaug(powrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    return continuation_pd(powrap, alg,
+        pointguess, par,
+        getlens(br), lens2,
+        ζ, ζad,
+        options_cont;
+        kwargs...,
+        prm,
+        bdlinsolver,
+        kind = PDPeriodicOrbitCont())
+end
+
+# shared implementation for the continuation of NS curves of periodic orbits
+function _continuation_ns_po(br, ind_bif::Int64, lens2::AllOpticTypes,
+        options_cont::ContinuationPar;
+        alg = getalg(br),
+        start_with_eigen = Val(false),
+        bdlinsolver = MatrixBLS(),
+        prm::Bool = getprob(br) isa PeriodicOrbitFunctionalSh,
+        kwargs...)
+    bifpt = br.specialpoint[ind_bif]
+    if !(bifpt.type == :ns)
+        error("The provided index does not refer to a NS point")
+    end
+
+    par = setparam(br, bifpt.param)
+    pointguess = ns_point(br, ind_bif)
+
+    powrap = deepcopy(getprob(br))
+    restore_problem!(powrap, bifpt.x, par)
+    x0 = saved_solution(pointguess.u)
+
+    λ = br.eig[bifpt.idx].eigenvals[bifpt.ind_ev]
+    (; ζ, ζad) = _init_ns_vectors_minaug(powrap, x0, par, imag(λ), bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    return continuation_ns(powrap, alg,
+        pointguess, par,
+        getlens(br), lens2,
+        ζ, ζad,
+        options_cont;
+        kwargs...,
+        prm,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function continuation(br::AbstractResult{Tkind, Tprob},
+                      ind_bif::Int,
+                      options_cont::ContinuationPar = getcontparams(br);
+                      normal_form_kwargs = (),
+                      kwargs...) where {Tkind <: AbstractTwoParamPeriodicOrbitCont, Tprob <: Union{FoldMAProblem, NSMAProblem, PDMAProblem}}
+    verbose = get(kwargs, :verbosity, 0) > 1 ? true : false
+    verbose && (println("──▶ Considering bifurcation point:"); _show(stdout, br.specialpoint[ind_bif], ind_bif))
+    nf = get_normal_form(getprob(br), br, ind_bif; 
+                nev = options_cont.nev,
+                normal_form_kwargs...)
+    return _continuation(nf, br, options_cont; kwargs...)
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(r1::R1PO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = r1.params
+    po = r1.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    pred  = predictor(r1, Val(:NeimarkSacker), _ds; verbose, ampfactor)
+    pred0 = predictor(r1, Val(:NeimarkSacker),   0; verbose, ampfactor)
+
+    lens1, lens2 = r1.lens
+    par = set(par, lens1, pred0.p1 + pred.δp[1])
+    par = set(par, lens2, pred0.p2 + pred.δp[2])
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from R1 bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── R1 params  = ", pred0.params,
+        "\n├─── δp = ", pred.δp,
+        "\n├─── frequency  = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [pred.p1, pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(r2::R2PO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: PDPeriodicOrbitCont, Tprob}
+    par = r2.params
+    po = r2.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    pred = predictor(r2, Val(:NeimarkSacker), _ds; verbose, ampfactor, whichNS)
+
+    lens1, lens2 = r2.lens
+    par = set(par, lens1, pred.p1)
+    par = set(par, lens2, pred.p2)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from R2 bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── R2 params  = ", r2.params,
+        "\n├─── new params = ", pred.params,
+        "\n├─── δp         = ", pred.δp,
+        "\n├─── frequency  = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [pred.p1, pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(pdns::PDNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: PDPeriodicOrbitCont, Tprob}
+    par = pdns.params
+    po = pdns.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = pdns.lens
+    pred = (;ω = pdns.nf.θ, params = par)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from PD-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── PD-NS params = ", pdns.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n├─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [_get(par, lens1), pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+
+function _continuation(pdns::PDNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: NSPeriodicOrbitCont, Tprob}
+    par = pdns.params
+    po = pdns.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = pdns.lens
+    pred = (;ω = pdns.nf.θ, params = par)
+    (; ζ, ζad) = _init_pd_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from PD-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── PD-NS params = ", pdns.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_pd(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = PDPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+for (nft, nfk) in [
+        (:FoldPDPO, :PDPeriodicOrbitCont)
+        (:FoldNSPO, :NSPeriodicOrbitCont)
+    ]
+    @eval begin
+        function _continuation(bppo::$nft, br::AbstractResult{Tkind, Tprob},
+                    options_cont::ContinuationPar = getcontparams(br);
+                    alg = getalg(br),
+                    δp = nothing,
+                    ampfactor::Real = 1,
+                    bdlinsolver = MatrixBLS(),
+                    detect_codim2_bifurcation = 0,
+                    kwargs...) where {Tkind <: $nfk, Tprob}
+            par = bppo.params
+            po = bppo.po
+            pbwrap = deepcopy(get_wrap_po(getprob(br)))
+            restore_problem!(pbwrap, po, par)
+            x0 = saved_solution(po)
+
+            verbose = get(kwargs, :verbosity, 0) > 1
+            lens1, lens2 = bppo.lens
+            (; ζ, ζad) = _init_fold_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+            verbose && printstyled(color = :green, "━"^61*
+                "\n┌─ Start branching from $(bppo) bif. point to curve of period-doubling bifurcations of periodic orbits.",
+                "\n├─── Fold-PD params  = ", bppo.params,
+                "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+            pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+            _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+            return continuation_fold(pbwrap, alg,
+                pointguess, par,
+                lens1, lens2,
+                ζ, ζad,
+                _contParams;
+                kwargs...,
+                bdlinsolver,
+                kind = FoldPeriodicOrbitCont())
+        end
+    end
+end
+
+function _continuation(bppo::FoldPDPO, br::AbstractResult{Tkind, Tprob},
+                    options_cont::ContinuationPar = getcontparams(br);
+                    alg = getalg(br),
+                    δp = nothing,
+                    ampfactor::Real = 1,
+                    bdlinsolver = MatrixBLS(),
+                    detect_codim2_bifurcation = 0,
+                    kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = bppo.params
+    po = bppo.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = bppo.lens
+    (; ζ, ζad) = _init_pd_vectors_minaug(pbwrap, x0, par, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from $(bppo) bif. point to curve of period-doubling bifurcations of periodic orbits.",
+        "\n├─── Fold-PD params  = ", bppo.params,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), _get(par, lens1))
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_pd(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = PDPeriodicOrbitCont())
+end
+
+function _continuation(bppo::FoldNSPO, br::AbstractResult{Tkind, Tprob},
+            options_cont::ContinuationPar = getcontparams(br);
+            alg = getalg(br),
+            δp = nothing,
+            ampfactor::Real = 1,
+            bdlinsolver = MatrixBLS(),
+            detect_codim2_bifurcation = 0,
+            whichNS = 1,
+            kwargs...) where {Tkind <: FoldPeriodicOrbitCont, Tprob}
+    par = bppo.params
+    po = bppo.po
+    pbwrap = deepcopy(get_wrap_po(getprob(br)))
+    restore_problem!(pbwrap, po, par)
+    x0 = saved_solution(po)
+    _ds = isnothing(δp) ? options_cont.ds : δp #|> abs
+
+    verbose = get(kwargs, :verbosity, 0) > 1
+    lens1, lens2 = bppo.lens
+    pred = (;ω = bppo.nf.θ, params = par)
+    (; ζ, ζad) = _init_ns_vectors_minaug(pbwrap, x0, par, pred.ω, bdlinsolver, bdlinsolver, nothing, nothing, norm)
+
+    verbose && printstyled(color = :green, "━"^61*
+        "\n┌─ Start branching from Fold-NS bif. point to curve of Neimark-Sacker bifurcations of periodic orbits.",
+        "\n├─── Fold-NS params = ", bppo.params,
+        "\n├─── frequency    = ", pred.ω,
+        "\n└─ Method = ", typeof(pbwrap).name, "\n")
+
+    pointguess = BorderedArray(_copy(x0), [_get(par, lens1), pred.ω])
+    _contParams = modify_contparams_for_codim2(detect_codim2_bifurcation, options_cont; kwargs...)
+
+    return continuation_ns(pbwrap, alg,
+        pointguess, par,
+        lens1, lens2,
+        ζ, ζad,
+        _contParams;
+        kwargs...,
+        bdlinsolver,
+        kind = NSPeriodicOrbitCont())
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function _continuation(bp,
+                       br::AbstractResult{Tkind, Tprob},
+                       ::ContinuationPar = getcontparams(br);
+                       kwargs...) where {Tkind <: AbstractTwoParamPeriodicOrbitCont, Tprob}
+    error("Branch switching from this codim 2 bifurcation point of periodic orbits is not available.")
 end

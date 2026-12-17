@@ -13,8 +13,8 @@ module BifurcationKit
     import PreallocationTools: DiffCache, get_tmp
     using DocStringExtensions: DocStringExtensions, FIELDS, SIGNATURES, TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 
-    # used in Problems.jl
-    import SciMLBase
+    import EnumX
+    import SciMLBase # used in Problems.jl
 
     import Reexport
     Reexport.@reexport using Accessors: setproperties, @set, @reset, PropertyLens, getall, set, @optic, IndexLens, ComposedOptic
@@ -24,6 +24,7 @@ module BifurcationKit
     include("jacobianTypes.jl")
     include("ContKind.jl")
     include("Problems.jl")
+    include("dae/Problems.jl")
 
     # we put this here to be used in LinearBorderSolver and Continuation
     abstract type AbstractContinuationAlgorithm end
@@ -71,6 +72,8 @@ module BifurcationKit
     include("codim2/MinAugBT.jl")
 
     include("BifurcationPoints.jl")
+
+    include("PredictorStructs.jl")
 
     include("bifdiagram/BranchSwitching.jl")
     normal_form(args...; kwargs...) = get_normal_form(args...; kwargs...)
@@ -122,6 +125,8 @@ module BifurcationKit
     include("periodicorbit/NormalForms.jl")
 
     # periodic orbit codim 2
+    include("periodicorbit/codim2/BifurcationPoints.jl")
+    include("periodicorbit/codim2/NormalForms.jl")
     include("periodicorbit/codim2/codim2.jl")
     include("periodicorbit/codim2/utils.jl")
     # include("periodicorbit/codim2/PeriodicOrbitTrapeze.jl")
@@ -129,12 +134,20 @@ module BifurcationKit
     include("periodicorbit/codim2/StandardShooting.jl")
     include("periodicorbit/codim2/MinAugPD.jl")
     include("periodicorbit/codim2/MinAugNS.jl")
-    include("periodicorbit/codim2/BifurcationPoints.jl")
-    include("periodicorbit/codim2/NormalForms.jl")
+
+    # DAE problem
+    include("dae/EigSolver.jl")
+    include("dae/Continuation.jl")
+
+    # DAE codim 2
+    include("dae/LinearSolver.jl")
+    include("dae/codim2/MinAugHopf.jl")
+    include("dae/codim2/MinAugFold.jl")
 
     # wave problem
     include("wave/WaveProblem.jl")
     include("wave/EigSolver.jl")
+    include("wave/codim2.jl")
 
     # plotting
     include("plotting/Utils.jl")
@@ -143,6 +156,8 @@ module BifurcationKit
     include("Diffeqwrap.jl")
 
     function save_to_file end
+    save_to_file(iter, sol, p, i, br) = error("`save_to_file` requires the JLD2 extension. Run `using JLD2` to enable saving branches to file.")
+    save_to_file(iter, br) = error("`save_to_file` requires the JLD2 extension. Run `using JLD2` to enable saving branches to file.")
 
     # linear solvers
     export norminf
@@ -151,7 +166,7 @@ module BifurcationKit
     export DefaultEig, EigArpack, EigKrylovKit, EigArnoldiMethod, geteigenvector, AbstractEigenSolver
 
     # Problems
-    export BifurcationProblem, BifFunction, getlens, getparams, re_make, ODEBifProblem, DAEBifProblem
+    export BifurcationProblem, BifFunction, getlens, getparams, getparam, getu0, re_make, ODEBifProblem, setparam
 
     # bordered nonlinear problems
     # export BorderedProblem, JacobianBorderedProblem, LinearSolverBorderedProblem, newtonBordered, continuationBordered
@@ -159,7 +174,7 @@ module BifurcationKit
     # preconditioner based on deflation
     export PrecPartialSchurKrylovKit, PrecPartialSchurArnoldiMethod
 
-    export BorderedArray, zerovector
+    export BorderedArray
 
     # bordered linear problems
     export MatrixBLS, BorderingBLS, MatrixFreeBLS, LSFromBLS
@@ -171,10 +186,10 @@ module BifurcationKit
     export Natural, PALC, Multiple, Secant, Bordered, DefCont, Polynomial, MoorePenrose, MoorePenroseLS, AutoSwitch
 
     # newton methods
-    export NewtonPar, Newton, newton, newton_palc, newton_hopf, NonLinearSolution
+    export NewtonPar, Newton, newton, newton_palc, newton_hopf, NonLinearSolution, NewtonConverged
 
     # continuation methods
-    export ContinuationPar, ContResult, continuation, continuation!, continuation_fold, continuation_hopf, continuation_potrap, eigenvec, eigenvals, get_solx, get_solp, bifurcation_points, SpecialPoint
+    export ContinuationPar, ContResult, continuation, continuation!, continuation_fold, continuation_hopf, eigenvec, eigenvals, get_solx, get_solp, bifurcation_points, SpecialPoint
 
     # events
     export ContinuousEvent, DiscreteEvent, PairOfEvents, SetOfEvents, SaveAtEvent, FoldDetectEvent, BifDetectEvent
@@ -183,25 +198,25 @@ module BifurcationKit
     export ContIterable, iterate, ContState, getsolution, getx, getp, getpreviousx, getpreviousp, gettangent, getpredictor, get_previous_solution
 
     # codim2 Fold continuation
-    export foldpoint, FoldLinearSolverMinAug
+    export FoldLinearSolverMinAug
 
     # codim2 Hopf continuation
-    export HopfPoint, HopfLinearSolverMinAug
+    export HopfLinearSolverMinAug
 
     # normal form
     export get_normal_form, hopf_normal_form, predictor, normal_form
 
     # automatic bifurcation diagram
-    export bifurcationdiagram, bifurcationdiagram!, Branch, BifDiagNode, get_branch, get_branches_from_BP
+    export bifurcationdiagram, bifurcationdiagram!, Branch, BifDiagNode, get_branch, get_branches_from_BP, getbranches
 
     # Periodic orbit computation
-    export generate_solution, getperiod, get_periodic_orbit, guess_from_hopf, generate_ci_problem
+    export generate_solution, getperiod, get_periodic_orbit, generate_ci_problem
 
     # Periodic orbit computation based on Trapeze method
-    export Trapeze, continuation_potrap
+    export Trapeze
 
     # Periodic orbit computation based on Shooting
-    export Flow, Shooting, PoincareShooting, AbstractShootingProblem, SectionPS, SectionSS
+    export Flow, Shooting, PoincareShooting, SectionPS, SectionSS
 
     # Periodic orbit computation based on Collocation
     export Collocation, COPBLS, COPLS

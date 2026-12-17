@@ -15,11 +15,12 @@ abstract type AbstractBifurcationFunction end
 #   - dF(pb::AbstractBifurcationProblem, x, p, dx). This is the jvp. !! 🚧🚧 TODO change name for jvp 🚧🚧
 #   - vjp(pb::AbstractBifurcationProblem, x, p, dx)
 abstract type AbstractBifurcationProblem end
-# This current ``implementation'' of this abstract type is based on the BifFunction (<: AbstractBifurcationFunction), see below.
+# The current ``implementation'' of this abstract type is based on the BifFunction (<: AbstractBifurcationFunction), see below.
 # It provides all derivatives aka the Taylor jet. In practice, we factor the jet out
 # of BifFunction because we rarely needs the Taylor jet except for very specific normal forms.
 # The type definition of BifFunction would be very long otherwise if we had to parameterize all jets.
 abstract type AbstractAllJetBifProblem <: AbstractBifurcationProblem end
+abstract type AbstractDAEBifProblem <: AbstractAllJetBifProblem end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # This is the abstract type for Minimally Augmented problems. See codimension two continuation.
 abstract type AbstractMABifurcationProblem{T, Tjac} <: AbstractBifurcationProblem end
@@ -118,7 +119,7 @@ struct BifFunction{Tf, TFinp, Tdf, Tdfad, Tj, Tjad, TJinp, Td2f, Td2fc, Td3f, Td
     δ::Tδ
     "optionally sets whether the function is inplace or not. You can use `in_bisection(state)` to inquire whether the current state is in bisection mode."
     inplace::Bool
-    "jet of the vector field"
+    "jet of the vector field."
     jet::Tjet
 end
 
@@ -184,10 +185,8 @@ function d3F(pb::BifFunction{Tf, TFinp, Tdf, Tdfad, Tj, Tjad, TJinp, Td2f, Td2fc
 end
 #####
 
-#####
-
-const _type_jet  = vcat(:T01!, vec([ Symbol("T", i, j)  for i=0:3, j=1:7 if i+i<7]))
-const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<7]))
+const _type_jet  = vcat(:T01!, vec([ Symbol("T", i, j)  for i=0:3, j=1:7 if i+i<7]), :T40, :T50)
+const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<7]), :R40, :R50)
 
 @eval begin
     """
@@ -199,7 +198,7 @@ const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<
 
     More precisely
 
-    Rᵢⱼ(x,p) = 1/i!j! dⁱₓdʲₚF(x, p)
+    Rᵢⱼ(x,p) = dⁱₓdʲₚF(x, p)
 
     ## Note
 
@@ -209,64 +208,106 @@ const _field_jet = vcat((:R01!) ,vec([Symbol('R', i, j) for i=0:3, j=1:7 if i+i<
 
     $(TYPEDFIELDS)
     """
-    @with_kw_noshow struct Jet{Tδ, TR01trait, $(_type_jet...)}
+    @with_kw_noshow struct Jet{Tδ, $(_type_jet...)}
         δ::Tδ
-        R01Trait::TR01trait
         $(map(i -> :( $(_field_jet[i])::$(_type_jet[i]) = nothing ), 1:length(_type_jet))...)
     end
 end
 
 # getters for the jet
 for Rij in _field_jet
-    fname = Symbol(:has_, Rij)
+    has_fname = Symbol(:has_, Rij)
     fname_trait = Symbol(:has_, Rij, :_trait)
+    # empty R40/R50 fields use AutoDiff, other empty fields keep the FD fallback
+    default_trait = Rij in (:R40, :R50) ? :(AutoDiff()) : :(FiniteDifferences())
     @eval begin
-        $fname(::Nothing) = false
-        $fname_trait(::Nothing) = TraitNoUserPassed()
+        $has_fname(::Nothing) = false
+        $fname_trait(::Nothing) = $default_trait
 
-        $fname(jet::Jet) = ~isnothing(jet.$(Rij))
-        $fname(pb::BifFunction) = $fname(pb.jet)
+        $has_fname(jet::Jet) = ~isnothing(jet.$(Rij))
+        $has_fname(pb::BifFunction) = $has_fname(pb.jet)
         $fname_trait(pb::BifFunction) = $fname_trait(pb.jet)
         
-        $fname(pb::AbstractAllJetBifProblem) = $fname(pb.VF)
+        $has_fname(pb::AbstractAllJetBifProblem) = $has_fname(pb.VF)
         $fname_trait(pb::AbstractAllJetBifProblem) = $fname_trait(pb.VF)
     end
 
-    if (Rij in (:R01, :R01!)) == false
-        @eval begin
-            $fname_trait(jet::Jet) = ~isnothing(jet.$(Rij)) ? TraitUserPassed() : TraitNoUserPassed()
-            $(Rij)(jet::Jet, args...; kwargs...) = jet.$(Rij)(args...; kwargs...)
-            @inline $(Rij)(::TraitUserPassed, pb::BifFunction, args...; kwargs...) = $(Rij)(pb.jet, args...; kwargs...)
-            @inline $(Rij)(::TraitUserPassed, pb::AbstractAllJetBifProblem, args...; kwargs...) = $(Rij)(TraitUserPassed(), pb.VF, args...; kwargs...)
-            @inline $(Rij)(pb::AbstractAllJetBifProblem, args...; kwargs...) = $(Rij)($fname_trait(pb.VF.jet), pb, args...; kwargs...)
+    @eval begin
+        $fname_trait(jet::Jet) = if jet.$(Rij) == AutoDiff()
+            AutoDiff()
+        elseif jet.$(Rij) == FiniteDifferences()
+            FiniteDifferences()
+        elseif isnothing(jet.$(Rij))
+            $default_trait
+        else
+            TraitUserPassed()
         end
-    else
-        @eval begin
-            $fname_trait(jet::Jet) = ~isnothing(jet.$(Rij)) ? TraitUserPassed() : jet.R01Trait
-            @inline $(Rij)(pb::AbstractAllJetBifProblem, args...; kwargs...) = $(Rij)($fname_trait(pb.VF.jet), pb, args...; kwargs...)
+        $(Rij)(jet::Jet, args...; kwargs...) = jet.$(Rij)(args...; kwargs...)
+        @inline $(Rij)(::TraitUserPassed, pb::BifFunction, args...; kwargs...) = $(Rij)(pb.jet, args...; kwargs...)
+        @inline $(Rij)(::TraitUserPassed, pb::AbstractAllJetBifProblem, args...; kwargs...) = $(Rij)(TraitUserPassed(), pb.VF, args...; kwargs...)
+        @inline $(Rij)(pb::AbstractAllJetBifProblem, args...; kwargs...) = $(Rij)($fname_trait(pb.VF.jet), pb, args...; kwargs...)
+    end
+end
+
+function Base.show(io::IO, jet::Jet; prefix = "")
+    println(io, prefix * "┌─ Tayor jet [fields not shown are nothing]")
+    for Rij in _field_jet
+        rij = getproperty(jet, Rij)
+        if ~isnothing(rij)
+            println(io, "├─ " * String(Rij) * " = ", rij)
         end
     end
 end
 
-function R01!(::Union{TraitNoUserPassed, Nothing},
-                prob::AbstractAllJetBifProblem,
+function R01!(::AutoDiff,
+                prob::AbstractBifurcationProblem,
                 dpF,
                 x0,
                 par,
-                p::Number; δ = nothing)
+                p::Number, res_f = nothing; δ = nothing)
     _copyto!(dpF, ForwardDiff.derivative(z -> residual(prob, x0, set(par, getlens(prob), z)), p))
 end
 
+function R01(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par; δ = nothing)
+    dFdp = VI.zerovector(x)
+    R01!(AutoDiff(), prob, dFdp, x, par, _get(par, getlens(prob)))
+    return dFdp
+end
+
+"""
+$(SIGNATURES)
+
+Inplace computation of the derivative of the residual `F` with respect to the
+parameter axis `getlens(prob)`:
+
+    dFdp .= ∂_p F(x, p) ≈ (F(x, p + δ) - F(x, p)) / δ
+
+by forward finite differences with step `δ = getdelta(prob)`.
+
+# Arguments
+- `prob` bifurcation problem
+- `dFdp` output vector, overwritten inplace. It must have the same layout as the residual `F(x, p)`, which may differ from that of `x`.
+- `x` current solution
+- `par` full set of parameters
+- `p` current value of the parameter `getlens(prob)`
+
+# Optional arguments
+- `res_f` residual `F(x, p)` if already available (avoids one evaluation)
+- `δ` finite difference step, `getdelta(prob)` by default
+"""
 function R01!(::FiniteDifferences,
-                prob::AbstractAllJetBifProblem,
+                prob::AbstractBifurcationProblem,
                 dFdp,
                 x,
                 par,
                 p::Number, res_f = nothing; δ = getdelta(prob))
     # dFdp = (F(x, p + ϵ) - F(x, p)) / ϵ)
-    ϵ = getdelta(prob)
+    ϵ = δ
     𝒯 = VI.scalartype(x)
-    _copyto!(dFdp, residual(prob, x, set(par, getlens(prob), p + ϵ))) #TODO with VI??
+    residual!(prob, dFdp, x, set(par, getlens(prob), p + ϵ))
     if isnothing(res_f)
         res_f = residual(prob, x, set(par, getlens(prob), p))
     end
@@ -274,25 +315,114 @@ function R01!(::FiniteDifferences,
     dFdp = VI.scale!(dFdp, one(𝒯) / ϵ)
 end
 
+function R01(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x,
+                par; δ = getdelta(prob))
+    res_f = residual(prob, x, par)
+    # dFdp lives in the residual space, whose layout may differ from the state x
+    dFdp = VI.zerovector(res_f)
+    R01!(FiniteDifferences(), prob, dFdp, x, par, _get(par, getlens(prob)), res_f; δ)
+    return dFdp
+end
+
+function R02(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x0,
+                par; δ = getdelta(prob))
+    lens = getlens(prob)
+    p = _get(par, getlens(prob))
+        (residual(prob, x0, set(par, lens, p + δ)) .- 
+    2 .* residual(prob, x0, set(par, lens, p + 0)) .+
+         residual(prob, x0, set(par, lens, p - δ))) ./ (δ^2)
+end
+
+function R02(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par; δ = nothing)
+    p = _get(par, getlens(prob))
+    ∂(z -> residual(prob, x, set(par, getlens(prob), z)), Val(2))(p)
+end
+
+function R11(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x0,
+                par,
+                dx; δ = getdelta(prob))
+    lens = getlens(prob)
+    p = _get(par, getlens(prob))
+    (apply(jacobian(prob, x0, set(par, lens, p + δ)), dx) .- 
+     apply(jacobian(prob, x0, set(par, lens, p - δ)), dx)) ./ (2δ)
+end
+
+function R11(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x0,
+                par,
+                dx; δ = getdelta(prob))
+    lens = getlens(prob)
+    p = _get(par, getlens(prob))
+    ForwardDiff.derivative(x -> apply(jacobian(prob, x0, set(par, lens, x)), dx), p)
+end
+
+function R40(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4; δ = nothing)
+    ForwardDiff.derivative(t -> d3F(prob, x .+ t .* dx4, par, dx1, dx2, dx3), zero(VI.scalartype(dx1)))
+end
+
+function R40(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4; δ = getdelta(prob))
+    ϵ = δ
+    (d3F(prob, x .+ ϵ .* dx4, par, dx1, dx2, dx3) .-
+     d3F(prob, x .- ϵ .* dx4, par, dx1, dx2, dx3)) ./ (2ϵ)
+end
+
+function R50(::AutoDiff,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4, dx5; δ = nothing)
+    ForwardDiff.derivative(t -> R40(prob, x .+ t .* dx5, par, dx1, dx2, dx3, dx4), zero(VI.scalartype(dx1)))
+end
+
+function R50(::FiniteDifferences,
+                prob::AbstractBifurcationProblem,
+                x,
+                par,
+                dx1, dx2, dx3, dx4, dx5; δ = getdelta(prob))
+    ϵ = δ
+    (R40(prob, x .+ ϵ .* dx5, par, dx1, dx2, dx3, dx4) .-
+     R40(prob, x .- ϵ .* dx5, par, dx1, dx2, dx3, dx4)) ./ (2ϵ)
+end
+
 const _dict_doc_string_prob = Dict(
     :BifurcationProblem => "Generic case, the user has to set most options.", 
-    :ODEBifProblem => "Specific to Ordinary Differential Equations  (ODE). The options are set accordingly.\n 🚧🚧 This is work in progress 🚧🚧.", 
+    :ODEBifProblem => """Specific to Ordinary Differential Equations  (ODE). The options are set accordingly.
+    !!! tip "Continuation parameters"
+        - `nev` is set automatically.
+    🚧🚧 This is work in progress 🚧🚧.""", 
     :PDEBifProblem => "Specific to Partial Differential Equations   (PDE). The options are set accordingly.\n 🚧🚧 This is work in progress 🚧🚧.", 
-    :DAEBifProblem => "Specific to Differential Algebraic Equations (DAE). The options are set accordingly.\n 🚧🚧 This is work in progress 🚧🚧."
 )
 
-save_solution_default(x, p) = x
-update_default(args...; kwargs...) = true
-record_sol_default(x, p; kwargs...) = norm(x)
+@inline save_solution_default(x, p) = x
+@inline restore_problem_default(prob, x, pars) = prob
+@inline update_default(args...; kwargs...) = true
+@inline record_sol_default(x, p; kwargs...) = norm(x)
 plot_default(x, p; kwargs...) = nothing              # for Plots.jl
 plot_default(ax, x, p; kwargs...) = nothing, nothing # for Makie.jl
 
 # create specific problems where pretty much is available
 for (op, at, kd) in (
-                (:BifurcationProblem, AbstractBifurcationProblem, nothing),
-                (:ODEBifProblem, AbstractBifurcationProblem, nothing),
-                (:DAEBifProblem, AbstractBifurcationProblem, nothing),
-                (:PDEBifProblem, AbstractBifurcationProblem, nothing),
+                (:BifurcationProblem, nothing, nothing), # <: AbstractAllJetBifProblem
+                (:ODEBifProblem, nothing, nothing), # <: AbstractAllJetBifProblem
+                (:PDEBifProblem, nothing, nothing), # <: AbstractAllJetBifProblem
 
                 (:FoldMAProblem, AbstractMABifurcationProblem, nothing),
                 (:HopfMAProblem, AbstractMABifurcationProblem, nothing),
@@ -306,7 +436,7 @@ for (op, at, kd) in (
 
                 (:WrapTW, AbstractWaveProblem, :TravellingWave),
            )
-    if op in (:BifurcationProblem, :ODEBifProblem, :PDEBifProblem, :DAEBifProblem)
+    if op in (:BifurcationProblem, :ODEBifProblem, :PDEBifProblem)
         @eval begin
             """
             $(TYPEDEF)
@@ -323,7 +453,7 @@ for (op, at, kd) in (
             - `setparam(pb, p0)` calls `set(pb.params, pb.lens, p0)`
             - `record_from_solution(pb)` calls `pb.recordFromSolution`
             - `plot_solution(pb)` calls `pb.plotSolution`
-            - `is_symmetric(pb)` calls `is_symmetric(pb.prob)`
+            - `is_symmetric(pb)` calls `is_symmetric(pb.VF)`
             - `getdelta(prob)`
 
             # Constructors
@@ -337,11 +467,13 @@ for (op, at, kd) in (
                 - `d2F` second Differential of `F` with respect to `x`, signature `d2F(x, p, dx1, dx2)`
                 - `d3F` third Differential of `F` with respect to `x`, signature `d3F(x, p, dx1, dx2, dx3)`
                 - `save_solution` specify a particular way to record solution which are written in `br.sol`. This can be useful in very particular situations and we recommend using `record_from_solution` instead. For example, it is used internally to record the mesh in the collocation method because this mesh can be modified.
+                - `restore_problem!` function used to restore the problem to the state it had at a saved solution, signature `restore_problem!(prob, x_saved, pars)`
+                - `update!` function used to update the problem after each continuation step, signature `update!(prob, iter, state)`
 
             # Internal fields
             $(TYPEDFIELDS)
             """
-            struct $op{Tvf, Tu, Tp, Tl <: AllOpticTypes, Tplot, Trec, Tgets, Tupdate} <: AbstractAllJetBifProblem
+            struct $op{Tvf, Tu, Tp, Tl <: AllOpticTypes, Tplot, Trec, Tgets, Trestore, Tupdate} <: AbstractAllJetBifProblem
                 "Vector field, typically a [`BifFunction`](@ref)."
                 VF::Tvf
                 "Initial guess."
@@ -354,9 +486,11 @@ for (op, at, kd) in (
                 plotSolution::Tplot
                 "`record_from_solution = (x, p; k...) -> norm(x)` function used to record a few indicators about the solution. It could be `norm` or `(x, p; k...) -> x[1]`. This is also useful when saving several huge vectors is not possible for memory reasons (for example on GPU). This function can return pretty much everything but you should keep it small. For example, you can do `(x, p; k...) -> (x1 = x[1], x2 = x[2], nrm = norm(x))` or simply `(x, p; k...) -> (sum(x), 1)` or `(x, p; k...) -> [x[1], x[2]]`. This will be stored in `contres.branch` where `contres::AbstractBranchResult` is the continuation curve of the bifurcation problem. Finally, the first component is used for plotting in the continuation curve."
                 recordFromSolution::Trec
-                "Function to save the full solution on the branch. Some problem are updated during computation (like periodic orbit functional with adaptive mesh) and this function allows to save the state of the problem along with the solution itself. Note that this should allocate the output (i.e. not as a view). Signature: `save_solution(x, p)`. Defaults to `save_solution_default(x, p) = x`. The saved solution can be retrieved back using `saved_solution`."
+                "Function to save the full solution on the branch. Some problem are updated during computation (like periodic orbit functional with adaptive mesh) and this function allows to save the state of the problem along with the solution itself. Note that this should allocate the output (i.e. not as a view). Signature: `save_solution(x, p)`. Defaults to `save_solution_default(x, p) = x`. The saved solution can be retrieved back using `saved_solution` with signature `saved_solution(x_saved)`. See the field `restore_problem!` to restore the problem to the state it was at `x_saved`"
                 save_solution::Tgets
-                "Function to update the problem after each continuation step. Defaults to `update_default`. It has signature `update!(prob, iter, state)` where `prob` is the current bifurcation problem, `iter::ContIterable` the current iterable and `state::ContState` the current state of the continuation. It should return `true` if the update was successful and `false` otherwise. The continuation will stop if `false` is returned. This type of function is useful for example to update the problem internals like meshes, preconditioners, etc. Not that you can extract the type of continuation from `iter` (for example `FoldCont`) and thus modify the method `update!` accordingly."
+                "Function to restore the problem to the state it had when a saved solution was recorded. Signature: `restore_problem!(prob, x_saved, pars)`. Defaults to `restore_problem_default(prob, x_saved, pars) = prob`."
+                restore_problem!::Trestore
+                "Function to update the problem after each continuation step. Defaults to `update_default`. It has signature `update!(prob, iter, state)` where `prob` is the current bifurcation problem, `iter::ContIterable` the current iterable and `state::ContState` the current state of the continuation. It should return `true` if the update was successful and `false` otherwise. The continuation will stop if `false` is returned. This type of function is useful for example to update the problem internals like meshes, preconditioners, etc. Note that you can extract the type of continuation from `iter` (for example `FoldCont`) and thus modify the method `update!` accordingly."
                 update!::Tupdate
             end
 
@@ -364,6 +498,7 @@ for (op, at, kd) in (
             plot_solution(prob::$op) = prob.plotSolution
             record_from_solution(prob::$op, x, p; k...) = prob.recordFromSolution(x, p; k...)
             save_solution(prob::$op, x, p) = prob.save_solution(x, p)
+            restore_problem!(prob::$op, x, pars) = prob.restore_problem!(prob, x, pars)
             @inline update!(prob::$op, args...; kwargs...) = prob.update!(args...; kwargs...)
         end
     elseif op in (:FoldMAProblem, :HopfMAProblem, :PDMAProblem, :NSMAProblem, :BTMAProblem)
@@ -420,13 +555,13 @@ for (op, at, kd) in (
             @inline get_discretization(pb::$op) = pb.disc
             @inline isinplace(pb::$op) = isinplace(get_discretization(pb))
             residual(pb::$op, x, p) = residual($kd(get_discretization(pb)), x, p)
-            residual!(pb::$op, o, x, p) = residual!($kd(get_discretization(pb)), $kd, o, x, p)
+            residual!(pb::$op, o, x, p) = residual!($kd(get_discretization(pb)), o, x, p)
             @inline getdelta(pb::$op) = getdelta(get_discretization(pb))
         end
     end
 
     # forward getters
-    if op in (:BifurcationProblem, :ODEBifProblem, :PDEBifProblem, :DAEBifProblem)
+    if op in (:BifurcationProblem, :ODEBifProblem, :PDEBifProblem)
         @eval begin
             """
             ($SIGNATURES)
@@ -435,6 +570,7 @@ for (op, at, kd) in (
             
             ## Optional argument
             - `R01` correspond to the computation of dₚF. Can be `AutoDiff(), FiniteDifferences()` or a function `dpF(x,par,p)`
+            - `R40`, `R50` correspond to the computation of the fourth and fifth derivatives of `F` with respect to `x`. Can be `AutoDiff(), FiniteDifferences()` or a function. They default to `AutoDiff()`.
             """
             function $op(_F, u0, parms, lens = (@optic _);
                          jvp = nothing,
@@ -451,23 +587,29 @@ for (op, at, kd) in (
                          plot_solution = plot_default,
                          delta = _getprecision(u0),
                          save_solution = save_solution_default,
-                         inplace = false,
+                         inplace::Union{Nothing, Bool} = nothing,
+                         restore_problem! = restore_problem_default,
                          update! = update_default,
                          R01 = AutoDiff(),
+                         R02 = AutoDiff(),
+                         R11 = FiniteDifferences(),
+                         R40 = AutoDiff(),
+                         R50 = AutoDiff(),
                          kwargs_jet...)
                 @assert lens isa Int || lens isa AllOpticTypes
+                inplace = something(inplace, _isinplace(_F))
                 new_lens = lens isa Int ? (@optic _[lens]) : lens
                 if _get(parms, new_lens) isa Int
                     @warn "You passed the parameter value $(_get(parms, new_lens)) for the optic `$new_lens` which is an integer. This may error. Please use a float."
                 end
-                Foop = if inplace || _isinplace(_F)
+                Foop = if inplace
                     # promote_type useful for R01 and R11
                     (x, p) -> _F(similar(x, promote_type(VI.scalartype(x), typeof(_get(p, new_lens)))), x, p)
                 else
                     _F
                 end
 
-                Finp = if inplace || _isinplace(_F)
+                Finp = if inplace
                     _F
                 else
                     (o, x, p) -> _copyto!(o, _F(x, p))
@@ -480,12 +622,7 @@ for (op, at, kd) in (
                 end
 
                 # type unstable but simplifies the types a lot
-                jet = if (isempty(kwargs_jet) && R01 === AutoDiff()) 
-                    nothing 
-                else
-                    R01Trait = R01 === FiniteDifferences() ? R01 : nothing
-                    Jet(;δ = delta, R01Trait, kwargs_jet...)
-                end
+                jet = Jet(;δ = delta, R01 , R02, R11, R40, R50, kwargs_jet...)
                 vf = BifFunction(Foop,
                                 Finp,
                                 jvp,
@@ -508,6 +645,7 @@ for (op, at, kd) in (
                             plot_solution,
                             record_from_solution,
                             save_solution,
+                            restore_problem!,
                             update!)
             end
         end
@@ -515,6 +653,7 @@ for (op, at, kd) in (
 end
 
 # getters for AbstractBifurcationProblem
+restore_problem!(prob::AbstractBifurcationProblem, x, pars) = prob
 getu0(pb::AbstractBifurcationProblem) = pb.u0
 """
 $(TYPEDSIGNATURES)
@@ -527,6 +666,13 @@ getparam(pb::AbstractBifurcationProblem) = _get(getparams(pb), getlens(pb))
 setparam(pb::AbstractBifurcationProblem, p0) = set(getparams(pb), getlens(pb), p0)
 record_from_solution(pb::AbstractBifurcationProblem) = pb.recordFromSolution
 plot_solution(pb::AbstractBifurcationProblem) = pb.plotSolution
+
+getmassmatrix(::AbstractBifurcationProblem, x, p) = IdentityOperator() # for Hopf continuation
+apply_mass_matrix(::AbstractBifurcationProblem, x, p, dx) = dx
+has_massmatrix_adjoint(::AbstractBifurcationProblem) = false
+getmassmatrix_adjoint(prob::AbstractBifurcationProblem, x, p) = adjoint(getmassmatrix(prob, x, p))
+is_mass_matrix_constant(::AbstractBifurcationProblem) = true
+has_trivial_mass_mastrix(::AbstractBifurcationProblem) = true
 
 # specific to AbstractAllJetBifProblem
 isinplace(pb::AbstractAllJetBifProblem) = isinplace(pb.VF)
@@ -610,10 +756,12 @@ end
 
 function re_make(prob::Union{AbstractWaveProblem, AbstractWrapperPeriodicOrbitProblem};
                 u0 = prob.u0,
-                params = getparams(prob)
+                params = getparams(prob),
+                record_from_solution = prob.recordFromSolution,
+                plot_solution = plot_solution(prob)
                 )
     disc = re_make(get_discretization(prob); params)
-    new_prob = setproperties(prob; disc, u0)
+    new_prob = setproperties(prob; disc, u0, plotSolution = plot_solution, recordFromSolution = record_from_solution)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # simple trait for dispatching on user passed functions
@@ -737,6 +885,7 @@ for op in (
         end
         (fr::$op)(x, p; kwargs...) = fr.user_record_from_solution(x, p; kwargs...)
         (fr::$op{Nothing})(x, p; kwargs...) = fr.vf_record_from_solution(x, p; kwargs...)
+        (fr::$op{Nothing, Nothing})(x, p; kwargs...) = (norm(x))
         $op(u::$op, vf) = u # constructor, do not iterate the same structure
     end
 end

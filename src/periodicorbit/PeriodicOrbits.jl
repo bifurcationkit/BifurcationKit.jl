@@ -10,6 +10,16 @@ abstract type AbstractFiniteDifferencesDiscretization <: AbstractDifferentialDis
 abstract type AbstractShootingDiscretization <: AbstractBoundaryValueDiscretization end
 abstract type AbstractPoincareShootingDiscretization <: AbstractShootingDiscretization end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function __get_curve_type_for_show(br::ContResult{ <: PeriodicOrbitCont })
+    if getprob(br) isa PeriodicOrbitFunctionalColl
+        return "PeriodicOrbitCont [Collocation]"
+    elseif getprob(br) isa PeriodicOrbitFunctionalSh
+        return "PeriodicOrbitCont [Collocation]"
+    elseif getprob(br) isa PeriodicOrbitFunctionalTrap
+        return "PeriodicOrbitCont [Trapeze]"
+    end
+end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function re_make(prob::AbstractDifferentialDiscretization;
                 params = getparams(prob)
                 )
@@ -48,20 +58,52 @@ _set_params_in_po(pb::AbstractShootingDiscretization, pars) = (@set pb.par = par
 
 # function to extract trajectories from branch
 get_periodic_orbit(prob::AbstractWrapperPeriodicOrbitProblem, u, p) = get_periodic_orbit(get_discretization(prob), u, p)
-get_periodic_orbit(br::AbstractBranchResult, ind::Int) = get_periodic_orbit(getprob(br), br.sol[ind].x, setparam(br, br.sol[ind].p))
+
+# unwrap the saved periodic orbit solution for minimally augmented problems
+_unwrap_po_from_ma(::AbstractBifurcationProblem, sol) = sol
+_unwrap_po_from_ma(::AbstractMABifurcationProblem, sol) = get_solution(sol)
+
+function get_periodic_orbit(br::AbstractBranchResult, ind::Int)
+    prob = deepcopy(get_wrap_po(getprob(br)))
+    sol  = _unwrap_po_from_ma(getprob(br), get_solx(br, ind))
+    pars = getparams(br, ind)
+    restore_problem!(prob, sol, pars)
+    return get_periodic_orbit(prob, saved_solution(sol), pars)
+end
+
+# current periodic orbit vector, used to compute the period and the orbit
+_po_current_x(::AbstractBifurcationProblem, iter, state) = getx(state)
+_po_current_x(::AbstractMABifurcationProblem, iter, state) = getvec(getx(state), get_formulation(getprob(iter)))
+
+const _POContKind = Union{PeriodicOrbitCont, AbstractTwoParamPeriodicOrbitCont}
+
+"""
+$(TYPEDSIGNATURES)
+
+Compute the periodic orbit at the current continuation `state`, using the current mesh.
+"""
+get_periodic_orbit(iter::ContIterable{ <: _POContKind}, state::AbstractContinuationState) = get_periodic_orbit(getprob(iter), _po_current_x(getprob(iter), iter, state), getparams(iter, state))
+
+"""
+$(TYPEDSIGNATURES)
+
+Return the period of the periodic orbit at the current continuation `state`.
+"""
+getperiod(iter::ContIterable{ <: _POContKind}, state::AbstractContinuationState) = getperiod(getprob(iter), _po_current_x(getprob(iter), iter, state), getparams(iter, state))
 
 @inline has_hessian(::PeriodicOrbitFunctionalSh) = true
 
 Base.size(pb::AbstractFiniteDifferencesDiscretization) = (pb.M, pb.N)
 on_gpu(pb::AbstractFiniteDifferencesDiscretization) = pb.ongpu
-has_hessian(pb::AbstractFiniteDifferencesDiscretization) = pb.d2F == nothing
+has_hessian(pb::AbstractFiniteDifferencesDiscretization) = pb.d2F === nothing
 isinplace(pb::AbstractFiniteDifferencesDiscretization) = isinplace(pb.prob_vf)
 
-function applyJ(pb, dest, x, p, dx) #TODO REMOVE?
+function applyJ!(pb, dest, x, p, dx) #TODO REMOVE?
+    prob_vf = pb.prob_vf isa DAEMassBifProblem ? pb.prob_vf.prob_vf : pb.prob_vf
     if isinplace(pb)
-        pb.prob_vf.VF.J(dest, x, p, dx)
+        prob_vf.VF.J(dest, x, p, dx)
     else
-        dest .= apply(pb.prob_vf.VF.J(x, p), dx)
+        dest .= apply(jacobian(prob_vf, x, p), dx)
     end
     dest
 end
@@ -69,7 +111,7 @@ end
 """
 $(TYPEDSIGNATURES)
 
-This function generates an initial guess for the solution of the problem `pb` based on the orbit `t -> orbit(t)` for t ∈ [0, 2π] and the period `period`. Used also in `generate_ci_problem`.
+This function generates an initial guess for the solution of the problem `pb` based on the orbit `t -> orbit(t)` for t ∈ [0, 2π] and the period `period`. Used also in `generate_ci_problem`. Note that `period` is only appended at the end of the guess for non-`PoincareShooting` discretizations.
 """
 function generate_solution(pb::AbstractBoundaryValueDiscretization, orbit, period)
     M = get_mesh_size(pb)
@@ -84,23 +126,28 @@ function generate_solution(pb::AbstractBoundaryValueDiscretization, orbit, perio
 end
 
 for PoType in (:POInterpolation, )
-    ds = """
-    \$(TYPEDEF)
-
-    Structure to encode the solution associated to a functional like `::Collocation` or `::Shooting`. In the particular case of `::Collocation`, this allows to use the collocation polynomials to interpolate the solution. Hence, if `sol::$(string(PoType))`, then one can call
-
-        sol = BifurcationKit.$(string(PoType))(prob_coll, x)
-        sol(t)
-
-    on any time `t`.
-
-    ## Fields
-    \$(TYPEDFIELDS)
-    """
     @eval begin
-        @doc $ds struct $PoType{Tpb, Tx, Tp}
+        @doc """
+        $(TYPEDEF)
+
+        Structure to encode the solution associated to a functional like `::Collocation` or `::Shooting`. In the particular case of `::Collocation`, this allows to use the collocation polynomials to interpolate the solution. Hence, for a solution `sol` of this type, one can call
+
+            sol(t)
+
+        on any time `t`.
+
+        ## Fields
+        $(TYPEDFIELDS)
+
+        ## Methods
+        - `getx(interp)`, getter: return `x``
+        - `getprob(interp)`, getter: return `pb`
+        """ struct $PoType{Tpb, Tx, Tp}
+            "Problem."
             pb::Tpb
+            "Solution."
             x::Tx
+            "Parameters"
             pars::Tp
         end
         $PoType(prob::AbstractBoundaryValueDiscretization, x) = $PoType(prob, x, nothing)
@@ -113,19 +160,25 @@ end
 save_solution(::PeriodicOrbitFunctionalSh, x, p) = x
 
 for PSType in (:POSavedSolutionAndState, )
-    ds = """
-    \$(TYPEDEF)
-
-    Structure to save a solution from a PO/BVP functional on the branch. This is useful for branching in case mesh adaptation is used or when the phase condition is adapted. This is for example returned by `save_solution(::PeriodicOrbitFunctionalColl, ...)`
-
-    # Internal fields
-    \$(TYPEDFIELDS)
-    """
     @eval begin
-        @doc $ds struct $PSType{T1, T2, T3, T4}
+        @doc """
+        $(TYPEDEF)
+
+        Structure to save a solution from a PO/BVP functional on the branch. This is useful for branching in case mesh adaptation is used or when the phase condition is adapted. This is for example returned by `save_solution(::PeriodicOrbitFunctionalColl, ...)`
+
+        # Internal fields
+        $(TYPEDFIELDS)
+
+        # Methods
+        - `saved_solution`
+        """ struct $PSType{T1, T2, T3, T4}
+            "Initial mesh."
             mesh::T1
+            "Solution on time mesh."
             sol::T2
+            "Adapted mesh."
             _mesh::T3
+            "Phase condition."
             ϕ::T4
         end
         @inline saved_solution(saved_sol::$PSType) = saved_sol.sol
@@ -150,20 +203,25 @@ $(TYPEDFIELDS)
 end
 Base.getindex(sol::BVPSolution, i...) = getindex(sol.u, i...)
 Base.axes(sol::BVPSolution, i) = axes(sol.u, i)
+saved_solution(sol::BVPSolution) = sol.u # used for codim 2 NF (R1, R2, ...)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-update!(wrap::PeriodicOrbitFunctionalSh, x) = true
+function restore_problem!(wrap::PeriodicOrbitFunctionalSh, x, pars)
+    sh = get_discretization(wrap)
+    updatesection!(sh, saved_solution(x), pars)
+    return true
+end
 
-function update!(wrap::Union{PeriodicOrbitFunctionalSh, PeriodicOrbitFunctionalTrap}, iter, state)
+function update!(wrap::Union{PeriodicOrbitFunctionalSh, PeriodicOrbitFunctionalTrap}, iter, state::ContState)
     prob = get_discretization(wrap)
     success = converged(state)
     bisection = in_bisection(state)
     update_section_every_step = prob.update_section_every_step
     step = state.step
     z = getsolution(state)
-    if success && mod_counter(step, update_section_every_step) == 1 && bisection == false
+    if success && mod_counter(step, update_section_every_step) && bisection == false
         @debug "[Periodic orbit] update section"
         # Trapeze and Shooting need the parameters for section update:
-        updatesection!(prob, z.u, setparam(wrap, z.p))
+        updatesection!(prob, z.u, getparams(iter, state))
     end
     return true
 end
@@ -189,8 +247,21 @@ const DocStringJacobianPOSh = """
 jacobian(prob::AbstractWrapperPeriodicOrbitProblem, x, p) = _jacobian_po(prob, prob.jacobian, x, p)
 
 ########
-# useful getters for FloquetColl
-get_wrap_po(iter::ContIterable) = get_wrap_po(getprob(iter))
+"""
+$(TYPEDSIGNATURES)
+
+Return the wrapped periodic orbit problem associated with `pb`.
+
+For an `AbstractWrapperPeriodicOrbitProblem`, return `pb` itself. For a
+`ContIterable`, unwrap `getprob(pb)`. For minimally augmented problems and
+formulations, climb through `get_formulation` / `prob_vf`; for `FoldMAProblem`,
+climb through `.prob`.
+
+The result is the periodic orbit wrapper (`PeriodicOrbitFunctionalColl`,
+`Shooting`, `Trapeze`, ...), not the underlying discretization. Use
+`get_discretization` to obtain the latter.
+"""
+get_wrap_po(iter::ContIterable) = get_wrap_po(getprob(iter)) # useful getters for FloquetColl
 get_wrap_po(pb::AbstractWrapperPeriodicOrbitProblem) = pb
 
 _generate_jacobian(::AbstractBoundaryValueDiscretization, J::Union{AutoDiffDense,
@@ -246,9 +317,8 @@ Note that the linear solver has to be appropriately set up in `options`.
 
 Similar to [`newton`](@ref) except that `prob` is either a [`Shooting`](@ref) or a [`PoincareShooting`](@ref). These two problems have specific options to be tuned, we refer to their link for more information and to the tutorials.
 
-- `prob` a problem of type `<: AbstractShootingDiscretization` encoding the shooting functional G.
+- `disc` a problem of type `<: AbstractShootingDiscretization` encoding the shooting functional G.
 - `orbitguess` a guess for the periodic orbit. See [`Shooting`](@ref) and See [`PoincareShooting`](@ref) for information regarding the shape of `orbitguess`.
-- `par` parameters to be passed to the functional
 - `options` same as for the regular [`newton`](@ref) method.
 
 # Optional argument
@@ -313,7 +383,7 @@ function continuation(discPO::AbstractShootingDiscretization,
                         contParams::ContinuationPar,
                         linear_algo::AbstractBorderedLinearSolver;
                         δ = convert(VI.scalartype(orbitguess), getdelta(discPO)),
-                        eigsolver = FloquetQaD(contParams.newton_options.eigsolver),
+                        eigsolver = FloquetQaD(geteigensolver(contParams)),
                         record_from_solution = nothing,
                         plot_solution = nothing,
                         kwargs...)
@@ -326,7 +396,7 @@ function continuation(discPO::AbstractShootingDiscretization,
         contParams = @set contParams.newton_options.eigsolver = eigsolver
     end
 
-    _plotsol   = modify_po_plot(discPO, getparams(discPO), getlens(discPO); plot_solution)
+    _plotsol  = modify_po_plot(discPO, getparams(discPO), getlens(discPO); plot_solution)
     record_po = RecordForPeriodicOrbits(record_from_solution, nothing)
     wrap = PeriodicOrbitFunctionalSh(discPO, jac, orbitguess, _plotsol, record_po)
 
@@ -378,13 +448,12 @@ Perform automatic branch switching from a Hopf bifurcation point labelled `ind_b
 
 # Optional arguments
 
-- `alg = getalg(br)` continuation algorithm
+- `alg = getalg(br)` continuation algorithm used for the bifurcated branch. It is inherited from the branch `br`.
 - `δp` used to specify the guess for the parameter on the bifurcated branch which otherwise defaults to `contParams.ds`. This allows to use an initial step larger than `contParams.dsmax`.
 - `ampfactor = 1` multiplicative factor to alter the amplitude of the bifurcated solution. Useful to magnify the bifurcated solution when the bifurcated branch is very steep.
-- `use_normal_form = true` whether to use the normal form in order to compute the predictor. When `false`, `ampfactor` and `δp` are used to make a predictor based on the bifurcating eigenvector. Setting `use_normal_form = false` can be useful when computing the normal form is not possible for example when higher order derivatives are not available.
-- `usedeflation = true` whether to use nonlinear deflation (see [Deflated problems](@ref)) to help finding the guess on the bifurcated branch
-- `nev` number of eigenvalues to be computed to get the right eigenvector
-- `autodiff_nf = true` whether to use `autodiff` in `get_normal_form`. This can be used in case automatic differentiation is not working as intended.
+- `bif_prob = getprob(br)` bifurcation problem used both for the Hopf normal form and for building the periodic orbit problem. It must correspond to `br` (same equations, `lens` and parameters).
+- `normal_form_kwargs = ()` `NamedTuple` of keyword arguments passed to [`hopf_normal_form`](@ref). For example, use `normal_form_kwargs = (detailed = Val(false),)` or `normal_form_kwargs = (start_with_eigen = Val(false),)`.
+- `usedeflation = false` whether to use nonlinear deflation (see [Deflated problems](@ref)) to help finding the guess on the bifurcated branch
 - all `kwargs` from [`continuation`](@ref)
 
 A modified version of `prob` is passed to `plot_solution` and `finalise_solution`.
@@ -397,17 +466,11 @@ function continuation(br::AbstractBranchResult,
                       _contParams::ContinuationPar,
                       disc::AbstractBoundaryValueDiscretization ;
                       bif_prob = getprob(br),
-                      detailed::Val{detailed_type} = Val(true),
-                      use_normal_form = true,
-                      autodiff_nf = true,
-                      nev = length(eigenvalsfrombif(br, ind_bif)),
-                      kwargs...) where {detailed_type}
-    # compute the normal form of the branch point
+                      normal_form_kwargs = (),
+                      kwargs...)
     verbose = get(kwargs, :verbosity, 0) > 1
     verbose && (println("──▶ Considering bifurcation point:"); _show(stdout, br.specialpoint[ind_bif], ind_bif))
-
-    detailed = Val(detailed_type && use_normal_form) # TODO improve type stability
-    hopfpt = hopf_normal_form(bif_prob, br, ind_bif; nev, verbose, detailed, autodiff = autodiff_nf)
+    hopfpt = hopf_normal_form(bif_prob, br, ind_bif; nev = length(eigenvalsfrombif(br, ind_bif)), verbose, normal_form_kwargs...)
     return _continuation(hopfpt, bif_prob, _contParams, disc; verbose, alg = getalg(br), kwargs...)
 end
 
@@ -424,7 +487,7 @@ function _continuation(hopfpt::Hopf,
     # compute predictor for point on new branch
     ds = isnothing(δp) ? _contParams.ds : δp
     𝒯 = typeof(ds)
-    pred = predictor(hopfpt, ds; verbose, ampfactor = 𝒯(ampfactor))
+    pred = predictor(hopfpt, ds; ampfactor = 𝒯(ampfactor))
 
     # we compute a phase so that the constraint equation
     # < u(0) − u_hopf, ψ > = 0 is satisfied.
@@ -455,7 +518,7 @@ function _continuation(hopfpt::Hopf,
     orbitguess_a = [pred.orbit(t - ϕ) for t in LinRange(0, 2pi, M + 1)[1:M]] # GIVES RUNTIME DISPATCH
     probPO, orbitguess = re_make(disc, bif_prob_rm, hopfpt, ζr, orbitguess_a, abs(2pi/pred.ω); orbit = pred.orbit)
 
-    if _contParams.newton_options.linsolver isa GMRESIterativeSolvers
+    if get_newton_options(_contParams).linsolver isa GMRESIterativeSolvers
         _contParams = @set _contParams.newton_options.linsolver.N = length(orbitguess)
     end
 
@@ -464,7 +527,7 @@ function _continuation(hopfpt::Hopf,
             println("\n├─ Attempt branch switching\n──> Compute point on the current branch...")
         probPO isa PoincareShooting &&
             @warn "Poincaré Shooting does not work very well with stationary states."
-        optn = _contParams.newton_options
+        optn = get_newton_options(_contParams)
 
         # we start with the case of zero amplitude
         orbitzeroamp_a = [hopfpt.x0 for _ = 1:M]
@@ -525,55 +588,39 @@ Branch switching from the curve of Hopf bifurcation points to the curve of perio
 
 # Keyword arguments
 - `lens` parameter axis to be used for the continuation
-- `autodiff_nf` whether to use automatic differentiation for the computation of the normal form.
 """
 function continuation_from_hopf_point(br_hopf::AbstractResult{HopfCont, Tprob},
                       ind_pt::Int,
                       options_cont::ContinuationPar,
                       disc::AbstractBoundaryValueDiscretization;
                       lens = getlens(br_hopf),
-                      autodiff_nf = true,
                       nev::Int = length(eigenvals(br_hopf, ind_pt)),
+                      scaleζ = norm,
                       kwargs...) where {Tprob <: HopfMAProblem}
     verbose = get(kwargs, :verbosity, 0) > 1 ? true : false
-    # extract the problem, formulations and vector field
-    _prob = getprob(br_hopf)
-    𝐇 = get_formulation(_prob)
+    hopt_point = br_hopf.sol[ind_pt]
+    𝐇 = get_formulation(getprob(br_hopf))
     vector_field = 𝐇.prob_vf
-    if ~(𝐇 isa HopfMinimallyAugmentedFormulation)
-        error("[PO branching from Hopf curve] You need to provide a curve of Hopf points.\nThe underlying problem is not a `HopfProblemMinimallyAugmented`.\nWe found the type: $(typeof(𝐇))")
-    end
-    # we get the Hopf point
-    bifpt = br_hopf.sol[ind_pt]
-    ω = get_frequency(bifpt.x, 𝐇)
-    λ = Complex(0, ω)
-    x0 = get_solution(bifpt.x)
+
+    ω = get_frequency(hopt_point.x, 𝐇) |> abs
+    x0 = get_solution(hopt_point.x)
     params = getparams(br_hopf, ind_pt)
+
     L = jacobian(vector_field, x0, params)
+    L★ = has_adjoint(vector_field) ? jacobian_adjoint(vector_field, x0, params) : adjoint(L)
+    Mass = getmassmatrix(vector_field, x0, params)
+    Mass★ = has_massmatrix_adjoint(vector_field) ? getmassmatrix_adjoint(vector_field, x0, params) : adjoint(Mass)
 
-    # newton parameters
-    optionsN = br_hopf.contparams.newton_options
+    _tmp_vector_complex =  VI.scale(_copy(x0), one(Complex{VI.scalartype(x0)}))
+    a = _randn(_tmp_vector_complex); VI.scale!(a, 1 / scaleζ(a))
+    b = _randn(_tmp_vector_complex); VI.scale!(b, 1 / scaleζ(b))
 
-    # TODO! Use Minimally Augmented system for this instead of re-computing all eigenvalues
-    # compute the right eigenvector
-    verbose && @info "Recomputing eigenvector on the fly"
-    _λ, _ev, _ = optionsN.eigsolver.eigsolver(L, nev)
-    _ind = argmin(abs.(_λ .- λ))
-    verbose && @info "The eigenvalue is $(_λ[_ind])"
-    abs(_λ[_ind] - λ) > 10br_hopf.contparams.newton_options.tol && @warn "We did not find the correct eigenvalue $λ. We found $(_λ[_ind])"
-    ζ = geteigenvector(optionsN.eigsolver, _ev, _ind)
-    ζ ./= LA.norm(ζ)
-
-    # left eigen-elements
-    _Jt = has_adjoint(vector_field) ? jacobian_adjoint(vector_field, x0, params) : adjoint(L)
-    ζ★, λ★ = get_adjoint_basis(_Jt, conj(_λ[_ind]), optionsN.eigsolver.eigsolver; nev, verbose)
-
-    # check that λ★ ≈ conj(λ)
-    abs(λ + λ★) > 1e-2 && @warn "We did not find the left eigenvalue for the Hopf point to be very close to the imaginary part, $λ ≈ $(λ★) and $(abs(λ + λ★)) ≈ 0?\nYou can perhaps increase the number of computed eigenvalues, the number is nev = $nev."
+    (; v, w) = __compute_bordered_vectors_hopf(𝐇.linbdsolver, 𝐇.linbdsolverAdjoint, Mass, Mass★, L, L★, ω, a, b, VI.zerovector(a))
+    ζ = v; ζ★ = w; VI.scale!(ζ, 1 / scaleζ(ζ))
 
     # normalise left eigenvector
-    ζ★ ./= VI.inner(ζ, ζ★)
-    @assert VI.inner(ζ, ζ★) ≈ 1
+    ζ★ ./= conj(dot_with_mass(ζ★, Mass, ζ))
+    @assert dot_with_mass(ζ★, Mass, ζ) ≈ 1
 
     hopfpt = Hopf(x0, nothing, _get(params, lens),
                 ω,
@@ -589,13 +636,13 @@ function continuation_from_hopf_point(br_hopf::AbstractResult{HopfCont, Tprob},
                 )
 
     # we compute the Hopf normal form
-    nf = __hopf_normal_form(vector_field, hopfpt, 𝐇.linsolver ; verbose, L, autodiff = autodiff_nf)
+    nf = __hopf_normal_form(vector_field, hopfpt, 𝐇.linsolver ; verbose, L, Mass)
     @debug "[PO from Hopf curve]" nf params nf.nf.b/br_hopf[ind_pt].l1
     if ~(nf.nf.b ≈ br_hopf[ind_pt].l1)
         @warn("The computation of the Lyapunov exponent for the Hopf normal form differs from the one recorded in the Hopf curve. If you used a a different norm or automatic differentiation, nevermind this warning.")
     end
     bifprob = re_make(vector_field; lens, params)
-    return _continuation(nf, bifprob, options_cont, disc; verbose, kwargs...)
+    return _continuation(nf, bifprob, options_cont, disc; kwargs...)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Branch switching from bifurcations of periodic orbits
@@ -606,57 +653,56 @@ Branch switching at a bifurcation point of periodic orbits (PO) specified by a `
 
 # Arguments
 - `br` branch of periodic orbits
-- `ind_bif` index of the branch point
+- `ind_bif` index of the bifurcation point (BP/PD)
 - `_contParams` continuation parameters, see [`continuation`](@ref)
 
 # Optional arguments
 - `δp = _contParams.ds` used to specify a particular guess for the parameter in the branch which is otherwise determined by `contParams.ds`. This allows to use a step larger than `contParams.dsmax`.
 - `ampfactor = 1` factor which alters the amplitude of the bifurcated solution. Useful to magnify the bifurcated solution when the bifurcated branch is very steep.
-- `usedeflation = true` whether to use nonlinear deflation (see [Deflated problems](@ref)) to help finding the guess on the bifurcated branch
-- `use_normal_form = true` if `false`, the predictor is based on the couple `δp, ampfactor`.
-
-## For normal form
-- `detailed = false` whether to fully compute the normal form or a very simplified version.
-- `autodiff_nf = true` whether to use `autodiff` in `get_normal_form`. This can be used in case automatic differentiation is not working as intented.
+- `usedeflation = false` whether to use nonlinear deflation (see [Deflated problems](@ref)) to help finding the guess on the bifurcated branch
+- `normal_form_kwargs = ()` `NamedTuple` of keyword arguments passed to [`get_normal_form`](@ref). For example, use `normal_form_kwargs = (prm = Val(true),)` to compute the period-doubling normal form with the Poincaré return map.
 
 ## For continuation
-- `linear_algo = BorderingBLS()`, same as for [`continuation`](@ref)
+- `linear_algo = nothing`, same as for [`continuation`](@ref); when `nothing`, a `BorderingBLS` is built from `_contParams.newton_options.linsolver`.
 - `kwargs` keywords arguments used for a call to the regular [`continuation`](@ref) and the ones specific to periodic orbits (POs).
 """
 function continuation(br::AbstractResult{PeriodicOrbitCont, Tprob},
                       ind_bif::Int,
-                      _contParams::ContinuationPar;
+                      _contParams::ContinuationPar = getcontparams(br);
                       alg = getalg(br),
                       δp = _contParams.ds, 
                       ampfactor = 1,
                       usedeflation = false,
                       linear_algo = nothing,
-                      detailed::Val{detailed_type} = Val(true),
-                      prm::Val{prm_type} = Val(getprob(br) isa PeriodicOrbitFunctionalColl ? false : true),
-                      use_normal_form = true,
-                      autodiff_nf = true,
-                      kwargs...) where {Tprob <: AbstractWrapperPeriodicOrbitProblem, detailed_type, prm_type}
+                      normal_form_kwargs = (),
+                      kwargs...) where {Tprob <: AbstractWrapperPeriodicOrbitProblem}
     bifpt = br.specialpoint[ind_bif]
     bptype = bifpt.type
     if ~(bptype in (:pd, :bp, :nd))
         error("Branching from $(bptype) not possible yet.")
     end
-    if abs(bifpt.δ[1]) != 1 
-        error("Only simple bifurcation points are handled properly")
+    if abs(bifpt.δ[1]) != 1
+        error("Only simple bifurcation points are handled properly.")
     end
-
-    detailed = Val(detailed_type && use_normal_form)
-    nf = get_normal_form(br, ind_bif; detailed, prm, autodiff = autodiff_nf)
-    pred = predictor(nf, δp, ampfactor; override = ~use_normal_form)
+    nf = get_normal_form(br, ind_bif; 
+                            detailed = Val(true),
+                            autodiff = true,
+                            normal_form_kwargs...
+                            )
+    pred = predictor(nf, δp, ampfactor)
+    if pred isa EmptyPredictor
+        @debug "[aBS] The predictor is empty. Probably a Fold point. See\n $nf"
+        return nothing #TODO: EmptyBranch
+    end
     orbitguess = pred.orbitguess
-    newp = pred.pnew  # new parameter value
+    newp = get_predicted_param(pred)  # new parameter value
     new_disc = get_discretization(pred.prob) # modified discretization
 
     verbose = get(kwargs, :verbosity, 0) > 0
     verbose && printstyled(color = :green, "━"^55*
             "\n┌─ Start branching from $(bptype) point to periodic orbits.",
             "\n├─ Bifurcation type = ", bifpt.type,
-            "\n├─── normal form    = ", use_normal_form ? "based on $(detailed_type ? "Poincaré" : "Iooss") formulation" : "none",
+            "\n├─── normal form    = ", true ? "based on $(nf.prm ? "Poincaré" : "Iooss") formulation" : "none",
             "\n├─── bif. param  p0 = ", bifpt.param,
             "\n├─── period at bif. = ", getperiod(getprob(br), bifpt.x, setparam(br, bifpt.param)),
             "\n├─── new param    p = ", newp, 
@@ -675,7 +721,7 @@ function continuation(br::AbstractResult{PeriodicOrbitCont, Tprob},
 
     if usedeflation
         verbose && println("\n├─ Attempt branch switching\n──> Compute point on the current branch...")
-        optn = _contParams.newton_options
+        optn = get_newton_options(_contParams)
         # find point on the first branch
         # TODO! This should not be! Call it po_from_disc_newton ?
         sol0 = newton(new_disc, pred.po, optn; kwargs...)
@@ -686,22 +732,19 @@ function continuation(br::AbstractResult{PeriodicOrbitCont, Tprob},
         # find the bifurcated branch using deflation
         deflationOp = DeflationOperator(2, (x, y) -> VI.inner(x[begin:end-1], y[begin:end-1]), one(VI.scalartype(orbitguess)), [sol0.u]; autodiff = true)
         verbose && println("\n──> Compute point on the bifurcated branch...")
-        solbif = newton(new_disc, orbitguess, deflationOp,
-            (@set optn.max_iterations = 10 * optn.max_iterations) ; kwargs...,)
+        solbif = newton(new_disc, orbitguess, deflationOp, (@set optn.max_iterations = 10 * optn.max_iterations) ; kwargs...,)
         if converged(solbif) == false
             error("Deflated newton did not converge")
         end
         orbitguess .= solbif.u
     end
 
-    # this should not be
-    po_residual(new_disc, orbitguess, setparam(br, newp))[end] |> abs > 1 && @warn "PO constraint not satisfied"
-    _linear_algo = isnothing(linear_algo) ? BorderingBLS(_contParams.newton_options.linsolver) : linear_algo
+    # _linear_algo = isnothing(linear_algo) ? BorderingBLS(_contParams.newton_options.linsolver) : linear_algo
 
     branch = continuation( new_disc, orbitguess, alg, _contParams;
+        linear_algo = linear_algo,
         kwargs..., # put this first to be overwritten by the following
-        linear_algo = _linear_algo,
-        kind = br.kind,
+        kind = getkind(br),
         record_from_solution = record_from_solution(getprob(br)),
     )
 

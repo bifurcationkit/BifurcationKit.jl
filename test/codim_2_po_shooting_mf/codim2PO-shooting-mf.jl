@@ -12,42 +12,38 @@ function Pop!(du, X, p, t = 0)
     du[1] = r * (1 - x/K) * x - p * y
     du[2] = e * p * y - d * y
     s = u^2 + v^2
-    du[3] = u-2pi * v - s * u
-    du[4] = 2pi * u + v - s * v
+    du[3] = u - 2pi * v - s * u
+    du[4] =     2pi * u + v - s * v
     du
 end
 
 par_pop = ComponentArray( K = 1., r = 2π, a = 4π, b0 = 0.25, e = 1., d = 2π, ϵ = 0.2, )
 z0 = [0.1, 0.1, 1, 0]
-prob = BifurcationProblem(Pop!, z0, par_pop, (@optic _.b0); record_from_solution = (x, p) -> (x = x[1], y = x[2], u = x[3]))
-opts_br = ContinuationPar(p_min = 0., p_max = 20.0, ds = 0.002, dsmax = 0.01, n_inversion = 6, detect_bifurcation = 3, max_bisection_steps = 25, nev = 4)
+prob = ODEBifProblem(Pop!, z0, par_pop, (@optic _.b0); record_from_solution = (x, p) -> (x = x[1], y = x[2], u = x[3]))
+opts_br = ContinuationPar(p_min = 0., p_max = 20.0, ds = 0.002, dsmax = 0.01, n_inversion = 6, detect_bifurcation = 3)
 @reset opts_br.newton_options.verbose = true
 ################################################################################
 import OrdinaryDiffEq as ODE
 using OrdinaryDiffEqRosenbrock: Rodas5
+
+let
 prob_de = ODE.ODEProblem(Pop!, z0, (0, 600.), par_pop)
 alg = Rodas5()
 sol = ODE.solve(prob_de, alg)
 prob_de = ODE.ODEProblem(Pop!, sol.u[end], (0, 5), par_pop, reltol = 1e-10, abstol = 1e-12)
 sol = ODE.solve(prob_de, Rodas5())
 ################################################################################
-argspo = (record_from_solution = (x, p; k...) -> begin
-        xtt = BK.get_periodic_orbit(p.prob, x, p.p)
+argspo = (record_from_solution = (x, p; iter, state, k...) -> begin
+        xtt = BK.get_periodic_orbit(iter, state)
         return (max = maximum(xtt[1,:]),
                 min = minimum(xtt[1,:]),
-                period = getperiod(p.prob, x, p.p))
+                period = getperiod(iter, state))
     end,)
 ################################################################################
-# @info "import AD"
-# import AbstractDifferentiation as AD
-# @info "import Zygote"
-# using Zygote, SciMLSensitivity
-
 probsh, cish = generate_ci_problem( Shooting(M=3), deepcopy(prob), deepcopy(prob_de), deepcopy(sol), 2.; 
     alg = Rodas5(),
     jacobian = BK.AutoDiffMF(),
     # jacobian = BK.FiniteDifferencesMF(),
-    # parallel = true,
     )
 
 function flow(x0, prob0, tm, p = prob0.p)
@@ -56,10 +52,23 @@ function flow(x0, prob0, tm, p = prob0.p)
     return sol[end]
 end
 
+my_R01(x, pars, tΣ, lens, p₀) = zero(x) # trivial function, not checked
+flowmap(z, p, tm) = ODE.solve(ODE.remake(prob_de; u0 = z, tspan = (0, tm), p = p), alg)[end]
+
+# this is bad but good enough for the test
+function vjp_flow_forwarddiff(fl, x, pars, dx, tm; kwargs...)
+    Jf = ForwardDiff.jacobian(z -> BK.evolve(fl, z, pars, tm; kwargs...).u, x)
+    return adjoint(Jf) * dx
+end
+
+my_vjp = (x, p, dx, tm) -> vjp_flow_forwarddiff(probsh.flow, x, p, dx, tm)
+@reset probsh.flow.R01 = my_R01
+@reset probsh.flow.vjp = my_vjp
+
 lspo = GMRESIterativeSolvers(verbose = false, N = length(cish), abstol = 1e-12, reltol = 1e-10)
 eigpo = EigKrylovKit(x₀ = rand(4))
-optnpo = NewtonPar(verbose = true, linsolver = lspo, eigsolver = eigpo)
-solpo = newton(probsh, cish, optnpo)
+optnpo = NewtonPar(verbose = false, linsolver = lspo, eigsolver = eigpo)
+solpo = BK.newton(probsh, cish, optnpo)
 
 _sol = BK.get_periodic_orbit(probsh, solpo.u, sol.prob.p)
 # plot(_sol.t, _sol[1:2,:]')
@@ -130,6 +139,8 @@ sol2 = ODE.solve(ODE.remake(sol2.prob, tspan = (0,10), u0 = sol2.u[end]), Rodas5
 probshns, ci = generate_ci_problem( Shooting(M=3), re_make(prob, params = sol2.prob.p), ODE.remake(prob_de, p = par_pop2), sol2, 1.; alg = Rodas5(),
             jacobian = BK.AutoDiffMF()
             )
+@reset probshns.flow.R01 = my_R01
+@reset probshns.flow.vjp = my_vjp
 
 # @reset probshns.flow.vjp = (x,p,dx,tm) -> AD.pullback_function(AD.ZygoteBackend(), z->flow(z, prob_de,tm,p), x)(dx)[1]
 
@@ -156,7 +167,7 @@ ns_po_sh = continuation(brpo_ns, 1, (@optic _.ϵ), opts_posh_ns;
         # jacobian_ma = BK.MinAug(),
         jacobian_ma = BK.FiniteDifferencesMF(),
         normC = norminf,
-        bothside = false,
+        bothside = Val(false),
         callback_newton = BK.cbMaxNorm(1),
         bdlinsolver = MatrixFreeBLS(lspo),
         update_minaug_every_step = 0,
@@ -167,3 +178,4 @@ ns_po_sh = continuation(brpo_ns, 1, (@optic _.ϵ), opts_posh_ns;
 #     plot!(pd_po_sh, vars = (:ϵ, :b0), branchlabel = "PD")
 #     plot!(fold_po_sh1, vars = (:ϵ, :b0), branchlabel = "FOLD")
 #     plot!(fold_po_sh2, vars = (:ϵ, :b0), branchlabel = "FOLD")
+end

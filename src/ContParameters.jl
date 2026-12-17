@@ -10,7 +10,7 @@ Returns a variable containing the parameters to affect the `continuation` algori
 - `max_steps = 100` maximum number of continuation steps
 - `newton_options::NewtonPar`: options for the Newton algorithm
 - `save_to_file = false`: save to file. A name is automatically generated or can be defined in [`continuation`](@ref). This requires `using JLD2`.
-- `save_sol_every_step::Int64 = 0` at which continuation steps do we save the current solution
+- `save_sol_every_step::Int64 = 1` at which continuation steps do we save the current solution
 - `plot_every_step = 10` at which continuation steps do we plot the current solution
 
 ## Handling eigen-elements, their computation is triggered by the argument `detect_bifurcation` (see below)
@@ -24,7 +24,7 @@ Returns a variable containing the parameters to affect the `continuation` algori
 - `detect_bifurcation::Int` ∈ {0, 1, 2, 3} If set to 0, nothing is done. If set to 1, the eigen-elements are computed. If set to 2, the bifurcations points are detected during the continuation run, but not located precisely. If set to 3, a bisection algorithm is used to locate the bifurcations points (slower). The possibility to switch off detection is a useful option. Indeed, it may happen that there are a lot of bifurcation points and this can saturate the memory of memory limited devices (e.g. on GPU)
 - `dsmin_bisection = 1e-16` minimal `ds` for the bisection algorithm for locating bifurcation points
 - `n_inversion = 2` number of sign inversions in bisection algorithm
-- `max_bisection_steps = 15` maximum number of bisection steps
+- `max_bisection_steps = 25` maximum number of bisection steps
 - `tol_bisection_eigenvalue = 1e-16` tolerance on real part of eigenvalue to detect bifurcation points in the bisection steps
 
 ## Handling `ds` adaptation (see [`continuation`](@ref) for more information)
@@ -40,26 +40,38 @@ Returns a variable containing the parameters to affect the `continuation` algori
 
 !!! tip "Mutating"
     For performance reasons, we decided to use an immutable structure to hold the parameters. One can use the package `Accessors.jl` to drastically simplify the mutation of different fields. See tutorials for more examples.
+
+!!! tip "Lower precision (Float32)"
+    You can switch to a lower floating point precision by passing `ds`
+    with the appropriate type; all floating point fields (and the default
+    `newton_options`) are then converted to match the type of `ds`:
+    ```julia
+    # Float32 continuation parameters
+    ContinuationPar(ds = 0.01f0, dsmax = 0.1f0)
+    ```
+    Note that the eigen solver must support the chosen precision:
+    `DefaultEig()` follows the type of the Jacobian, whereas `EigArpack`
+    only supports `Float64`.
 """
-@with_kw struct ContinuationPar{T, S <: AbstractLinearSolver, E <: AbstractEigenSolver}
+@with_kw_noshow struct ContinuationPar{T, S <: AbstractLinearSolver, E <: AbstractEigenSolver}
     # tangent predictor parameters for continuation
-    dsmin::T    = 1e-4
-    dsmax::T    = 1e-1
-    ds::T       = 1e-2
+    ds::T    = 1e-2
+    dsmin::T = oftype(ds, 1e-4)
+    dsmax::T = oftype(ds, 1e-1)
 
     # parameters for continuation
-    a::T    = 0.5 # aggressiveness factor for step size adaptation
+    a::T = oftype(ds, 0.5) # aggressiveness factor for step size adaptation
 
     # parameters bound
-    p_min::T    = -1.0
-    p_max::T    =  1.0
+    p_min::T = oftype(ds, -1.0)
+    p_max::T = oftype(ds,  1.0)
 
     # maximum number of continuation steps
     max_steps::Int64  = 400
 
     # Newton solver parameters
-    newton_options::NewtonPar{T, S, E} = NewtonPar()
-    η::T = 150.                         # parameter to estimate tangent at first point by finite differences
+    newton_options::NewtonPar{T, S, E} = NewtonPar{typeof(ds), typeof(DefaultLS()), typeof(DefaultEig())}()
+    η::T = oftype(ds, 150)              # parameter to estimate tangent at first point by finite differences
 
     save_to_file::Bool = false          # save to file?
     save_sol_every_step::Int64 = 1      # at what steps do we save the current solution
@@ -72,17 +84,17 @@ Returns a variable containing the parameters to affect the `continuation` algori
     plot_every_step::Int64 = 10
 
     # handling bifurcation points
-    tol_stability::T = 1e-10              # lower bound for stability of equilibria and periodic orbits
+    tol_stability::T = oftype(ds, 1e-10)  # lower bound for stability of equilibria and periodic orbits
     detect_fold::Bool = true              # detect fold points?
     detect_bifurcation::Int64 = 3         # detect other bifurcation points?
-    dsmin_bisection::T = 1e-16            # dsmin for the bisection algorithm when locating bifurcation points
+    dsmin_bisection::T = oftype(ds, 1e-16)            # dsmin for the bisection algorithm when locating bifurcation points
     n_inversion::Int64 = 2                # number of sign inversions in bisection algorithm
     max_bisection_steps::Int64 = 25       # maximum number of bisection steps
-    tol_bisection_eigenvalue::T = 1e-16   # tolerance on real part of eigenvalue to detect bifurcation points in the bisection steps. Must be small otherwise Shooting and friends will fail detecting bifurcations.
+    tol_bisection_eigenvalue::T = oftype(ds, 1e-16)   # tolerance on real part of eigenvalue to detect bifurcation points in the bisection steps. Must be small otherwise Shooting and friends will fail detecting bifurcations.
 
     # handling event detection
     detect_event::Int64 = 0               # event location
-    tol_param_bisection_event::T = 1e-16  # tolerance on value of parameter
+    tol_param_bisection_event::T = oftype(ds, 1e-16)  # tolerance on value of parameter
     detect_loop::Bool = false             # detect if the branch loops
 
     # various tests to ensure everything is right
@@ -102,22 +114,39 @@ end
 @inline compute_eigenelements(cp::ContinuationPar) = cp.detect_bifurcation > 0
 @inline compute_eigenvalues(cp::ContinuationPar) = cp.detect_bifurcation > 0
 @inline save_eigenvectors(cp::ContinuationPar) = cp.save_eigenvectors
+@inline get_newton_options(cp::ContinuationPar) = cp.newton_options
+@inline geteigensolver(cp::ContinuationPar) = geteigensolver(get_newton_options(cp))
 
 # clamp ds value
 clamp_ds(ds, contparams::ContinuationPar) = sign(ds) * clamp(abs(ds), contparams.dsmin, contparams.dsmax)
 
+function Base.show(io::IO, cp::ContinuationPar{T, S, E}; prefix = "    ") where {T, S <: AbstractLinearSolver, E <: AbstractEigenSolver}
+    printstyled(io, "ContinuationPar{$T, $S, $E}\n", bold = true, color = :blue)
+    fields = sort(collect(fieldnames(typeof(cp))); by = String)
+    for (i, f) in enumerate(fields)
+            print(io, prefix, i == lastindex(fields) ? "└─ " : (i == firstindex(fields) ? "┌─ " : "├─ "))
+            print(io, f, " = ")
+            if (getfield(cp, f) isa NewtonPar) == false
+                show(io, getfield(cp, f))
+            else
+                print(io, "NewtonPar{$T, $S, $E}")
+            end
+            println(io)
+    end
+end
+
 """
 Allows to alter the continuation parameters based on the bifurcation problem and the continuation algorithm.
 """
-function init(contparams::ContinuationPar{T,S,E}, 
+function init(contparams::ContinuationPar{T, S, E}, 
                ::AbstractBifurcationProblem, 
-               ::AbstractContinuationAlgorithm) where {T,S,E}
+               ::AbstractContinuationAlgorithm) where {T, S, E}
     return contparams
 end
 
-function init(contparams::ContinuationPar{T,S,E}, 
-               prob::Union{ODEBifProblem, DAEBifProblem}, 
-               ::AbstractContinuationAlgorithm) where {T,S,E <: DefaultEig}
+function init(contparams::ContinuationPar{T, S, E}, 
+               prob::Union{ODEBifProblem, DAEMassBifProblem}, 
+               ::AbstractContinuationAlgorithm) where {T, S, E <: DefaultEig}
     n = length(getu0(prob))
     @reset contparams.nev = n
     return contparams

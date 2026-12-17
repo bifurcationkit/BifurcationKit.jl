@@ -16,9 +16,9 @@ $(TYPEDFIELDS)
 
     MeshCollocationCache(Ntst::Int, m::Int, 𝒯 = Float64)
 
-- `Ntst` number of time steps.
+- `Ntst` number of intervals of the coarse mesh.
 - `m` degree of the collocation polynomials.
-- `Ty` type of the time variable.
+- `𝒯` type of the time variable.
 """
 struct MeshCollocationCache{𝒯}
     "Coarse mesh size."
@@ -184,13 +184,15 @@ Here are some useful methods you can apply to `coll::Collocation`:
 - `size(coll)` returns the triplet `(N, m, Ntst)`.
 - `getmesh(coll)` returns the mesh `0 = τ₁ < ... < τₙₜₛₜ₊₁ = 1`. This is useful because this mesh is bound to vary during automatic mesh adaptation.
 - `get_mesh_coll(coll)` returns the (static) mesh `-1 = σ₁ < ... < σₘ₊₁ = 1`.
-- `get_times(coll)` returns the vector of times (length `1 + m * Ntst`) at the which the collocation is applied.
-- `generate_solution(coll, orbit, period)` generate a guess from a function `t -> orbit(t)` which approximates the periodic orbit.
-- `POInterpolation(coll, x)` return a function interpolating the solution `x` using a piecewise polynomials function.
-- `getperiod(coll po, p)` return the period of the periodic orbit `po`.
+- `get_times(coll)` returns the vector of times (length `1 + m * Ntst`) at which the collocation is applied.
+- `generate_solution(coll, orbit, period)` generates a guess from a function `t -> orbit(t)` which approximates the periodic orbit.
+- `POInterpolation(coll, x)` returns a function interpolating the solution `x` using a piecewise polynomial function.
+- `getperiod(coll, po, p)` returns the period of the periodic orbit `po`.
 
 # Orbit guess
-You can evaluate the residual of the functional (and other things) by calling `coll(orbitguess, p)` on an orbit guess `orbitguess`. Note that `orbitguess` must be of size 1 + N * (1 + m * Ntst) where N is the number of unknowns in the state space and `orbitguess[end]` is an estimate of the period `T` of the limit cycle.
+An orbit guess `orbitguess` must be of size 1 + N * (1 + m * Ntst) where N is the number of unknowns in the state space and `orbitguess[end]` is an estimate of the period `T` of the limit cycle.
+
+`Collocation` is a discretization, not a functional. You can evaluate the residual `G` and its jacobian on an orbit guess using `po_residual(coll, orbitguess, p)`, `po_residual!(coll, out, orbitguess, p)` and `po_analytical_jacobian(coll, orbitguess, p)`.
 
 Note that you can generate this guess from a function using `generate_solution` or `generate_ci_problem`.
 
@@ -199,15 +201,25 @@ Note that you can generate this guess from a function using `generate_solution` 
 Specify the choice of the jacobian (and linear algorithm), `jacobian` must belong to `$_pocoll_jacobian_types`.\n\nThis is used to
   select a way of inverting the jacobian dG of the functional G. See website for more information.
 
+# Mesh adaptation
+
+Mesh adaptation is activated by setting `meshadapt = true`. It then modifies the mesh, i.e. the distribution of the `Ntst` intervals over `[0, 1]`, so as to equilibrate an estimate of the discretization error along the orbit. More precisely, it is performed every `update_section_every_step` continuation steps after a successful Newton convergence (and not during bisection).
+
+At each adaptation, the local error is estimated from the jump of the `m`-th derivative of the polynomial interpolating the orbit, which stands in for the `(m + 1)`-th derivative of the true solution. From this, a monitor function `ϕ` is built and a new mesh is computed by equipartition of `∫ϕ`, i.e. the intervals are redistributed so that each of them carries the same amount of error.
+
+The new mesh is enforced to satisfy `max(hᵢ) / min(hᵢ) ≤ K`, where `hᵢ` denotes the time steps; this bound is set through the parameter `K`. Set `verbose_mesh_adapt = true` to print information about the new mesh and the monitor function at each adaptation.
+
+Note that mesh adaptation modifies `getmesh(coll)` in place. The mesh is stored in the solutions saved along the branch (see `POSavedSolutionAndState`), so that it can be restored, e.g. when starting a new branch from a bifurcation point.
+
 # Constructors
 - `Collocation(Ntst::Int, m::Int; kwargs)` creates an empty functional with `Ntst` and `m`.
 
 # Functional
- A functional, hereby called `G`, encodes this problem. The following methods are available
+ A functional, hereby called `G`, encodes this problem. `Collocation` is a discretization of `G`; it is wrapped into the functional `PeriodicOrbit(coll)`. The following methods are available on this functional
 
-- `residual(coll, orbitguess, p)` evaluates the functional G on `orbitguess`
-- `residual!(coll, out, orbitguess, p)` evaluates the functional G on `orbitguess`
-- `jacobian(coll, orbitguess, p)` evaluates the jacobian dG of the functional G on `orbitguess`
+- `residual(PeriodicOrbit(coll), orbitguess, p)` evaluates the functional G on `orbitguess`
+- `residual!(PeriodicOrbit(coll), out, orbitguess, p)` evaluates the functional G on `orbitguess`
+- `jacobian(probPO, orbitguess, p)` evaluates the jacobian dG of the functional G on `orbitguess`, where `probPO = PeriodicOrbitFunctionalColl(coll)` is the wrapped problem.
 """
 @with_kw_noshow struct Collocation{Tprob <: Union{Nothing, AbstractBifurcationProblem}, Tjac <: AbstractJacobianType, 𝒯, Tsection, Tmass} <: AbstractDifferentialDiscretization
     "Bifurcation problem."
@@ -219,9 +231,10 @@ Specify the choice of the jacobian (and linear algorithm), `jacobian` must belon
     "Dimension of the state space."
     N::Int = 0
 
-    # whether the problem is nonautonomous
+    "Whether the vector field is autonomous, i.e. does not depend explicitly on time."
     isautonomous::Bool = true
 
+    "Mass matrix to handle differential-algebraic (DAE) problems. Defaults to `nothing` for standard ODE problems."
     massmatrix::Tmass = nothing
 
     "Update the section every `update_section_every_step` step during continuation."
@@ -231,10 +244,10 @@ Specify the choice of the jacobian (and linear algorithm), `jacobian` must belon
     jacobian::Tjac = DenseAnalytical()
 
     "Cache for collocation. See docs of `MeshCollocationCache`."
-    mesh_cache::MeshCollocationCache{𝒯} = nothing
+    mesh_cache::MeshCollocationCache{𝒯}
 
-    # cache for allocation free computations
-    cache::POCollCache{𝒯} = nothing
+    "Cache for allocation free computations. See docs of `POCollCache`."
+    cache::POCollCache{𝒯}
 
     #################
     "Whether to use mesh adaptation."
@@ -318,9 +331,9 @@ Return the collocation matrices for evaluation and derivation.
 """
 get_Ls(coll::Collocation) = get_Ls(coll.mesh_cache)
 
-@inline getparams(coll::Collocation) = getparams(coll.prob_vf)
-@inline getlens(coll::Collocation) = getlens(coll.prob_vf)
-@inline setparam(coll::Collocation, p) = setparam(coll.prob_vf, p)
+@inline getparams(coll::Collocation{ <: AbstractBifurcationProblem}) = getparams(coll.prob_vf)
+@inline getlens(coll::Collocation{ <: AbstractBifurcationProblem}) = getlens(coll.prob_vf)
+@inline setparam(coll::Collocation{ <: AbstractBifurcationProblem}, p) = setparam(coll.prob_vf, p)
 
 @inline getperiod(::Collocation, x, par = nothing) = x[end]
 @inline getperiod(coll::Collocation, x::POSavedSolutionAndState, par = nothing) = getperiod(coll, x.sol, par)
@@ -393,9 +406,9 @@ Generate a guess and a periodic orbit problem from a solution.
 ## Arguments
 - `pb` a `Collocation`
 - `bifprob` a bifurcation problem to provide the vector field
-- `sol` basically an `ODEProblem` or a function `t -> sol(t)`
+- `sol` an `AbstractTimeseriesSolution` (e.g. the output of `solve` on an `ODEProblem`)
 - `period` estimate of the period of the periodic orbit
-- `cache_In = false` for caching in `MeshCollocationCache`
+- `cache_In = false` saves memory by not allocating the identity matrix inside `POCollCache` (see `save_mem`).
 - `optimal_period = true` optimizes the period
 - `use_adapted_mesh = false` adapt the mesh to minimize error. Should be used with mesh adaptation `meshadapt = true`.
 
@@ -409,7 +422,7 @@ function generate_ci_problem(_coll::Collocation,
                             cache_In = false,
                             optimal_period::Bool = true,
                             use_adapted_mesh::Bool = false)
-    if use_adapted_mesh || ~meshadapt(_coll)
+    if use_adapted_mesh && ~meshadapt(_coll)
         @warn "You initialize an adapted mesh but do not use mesh adaptation in the collocation problem!"
     end
     t0 = sol_ode.t[begin]
@@ -451,11 +464,11 @@ $(TYPEDSIGNATURES)
 
 [INTERNAL] Implementation of ∫₀ᵀ < u(t), v(t) > dt.
 
-```∫(coll, uc, vc, T = 1)```
+    ∫(coll, uc, vc, period = one(VI.scalartype(uc)))
 
 # Arguments
-- uj  n x (m + 1)
-- vj  n x (m + 1)
+- `uc` n x (m * Ntst + 1)
+- `vc` n x (m * Ntst + 1)
 """
 @views function ∫(coll::Collocation,
                     uc::AbstractMatrix,
@@ -465,22 +478,20 @@ $(TYPEDSIGNATURES)
     phase = zero(𝒯y)
 
     n, m, Ntst = size(coll)
-    L, ∂L = get_Ls(coll.mesh_cache)
+    L, _ = get_Ls(coll.mesh_cache)
     ω = get_gauss_weight(coll)
     mesh = getmesh(coll)
 
     guj = zeros(𝒯y, n, m)
-    uj  = zeros(𝒯y, n, m+1)
-
     gvj = zeros(𝒯y, n, m)
-    vj  = zeros(𝒯y, n, m+1)
 
     rg = UnitRange(1, m+1)
     @inbounds for j in 1:Ntst
         LA.mul!(guj, uc[:, rg], L)
         LA.mul!(gvj, vc[:, rg], L)
+        dt = (mesh[j+1] - mesh[j]) / 2
         @inbounds for l in 1:m
-            phase += LA.dot(guj[:, l], gvj[:, l]) * ω[l] * (mesh[j+1] - mesh[j]) / 2
+            phase += LA.dot(guj[:, l], gvj[:, l]) * ω[l] * dt
         end
         rg = rg .+ m
     end
@@ -499,19 +510,55 @@ end
 """
 $(TYPEDSIGNATURES)
 
-[INTERNAL] Implementation of phase condition ∫_0^T < u(t), ∂ϕ(t) > dt. Note that it works for non uniform mesh.
+[INTERNAL] Implementation of ∫₀ᵀ < u(t), v(t) > dt from Gauss-point values.
+
+    ∫_gauss(coll, ug, vg, period = one(VI.scalartype(ug)))
+
+The inputs are arrays of values already evaluated at the Gauss points (the
+row layout of the collocation operator J), in contrast to `∫` which takes
+node slices and interpolates to the Gauss points internally.
 
 # Arguments
+- `ug` n x (m * Ntst) values at the Gauss points
+- `vg` n x (m * Ntst) values at the Gauss points
+"""
+@views function ∫_gauss(coll::Collocation,
+                        ug::AbstractMatrix,
+                        vg::AbstractMatrix,
+                        period = one(VI.scalartype(ug)))
+    𝒯y = promote_type(VI.scalartype(ug), VI.scalartype(vg))
+    n, m, Ntst = size(coll)
+    if !((size(ug) == (n, m*Ntst) && size(vg) == (n, m*Ntst)))
+        error("∫_gauss expects n x (m*Ntst) arrays of Gauss-point values")
+    end
+    ω = get_gauss_weight(coll)
+    mesh = getmesh(coll)
+    result = zero(𝒯y)
+    @inbounds for j in 1:Ntst
+        dt = (mesh[j+1] - mesh[j]) / 2
+        @inbounds for l in 1:m
+            p = (j-1)*m + l
+            result += LA.dot(ug[:, p], vg[:, p]) * ω[l] * dt
+        end
+    end
+    return result * period
+end
+
+
+"""
+$(TYPEDSIGNATURES)
+
+[INTERNAL] Implementation of the phase condition (1/T)∫₀ᵀ < u(t), ∂ϕ(t) > dt. Note that it works for non uniform mesh.
+
+# Arguments
+- `uc` n x (m * Ntst + 1)
 - `Ls = (L, ∂L)` from `get_Ls`
-- uj   n x (m + 1)
-- guj  n x m
+- `period` period of the orbit
 """
 function phase_condition(coll::Collocation,
                         uc,
                         Ls,
                         period)
-    𝒯 = VI.scalartype(uc)
-
     puj = get_tmp(coll.cache.gj, uc) # zeros(𝒯, n, m)
     uj  = get_tmp(coll.cache.uj, uc)  #zeros(𝒯, n, m+1)
 
@@ -535,7 +582,7 @@ end
                                     period)
     𝒯 = VI.scalartype(uc)
     phase = zero(𝒯)
-    n, m, Ntst = size(coll)
+    _, m, Ntst = size(coll)
     ω = get_gauss_weight(coll)
     ϕc = get_time_slices(coll.section.ϕ, size(coll)...)
     rg = axes(uc, 2)[UnitRange(1, m+1)]
@@ -659,7 +706,7 @@ Compute the jacobian of the problem defining the periodic orbits by orthogonal c
 end
 
 @views function _collocation_analytical_jacobian!(J,
-                                    coll::Collocation,
+                                    coll::Collocation{ <: AbstractBifurcationProblem},
                                     u::AbstractVector{𝒯},
                                     pars,
                                     um::AbstractMatrix{𝒯},
@@ -765,14 +812,13 @@ function po_jacobian_block(coll::Collocation,
                                 kwargs...)
     n, m, Ntst = size(coll)
     blocks = n * ones(Int64, n_mesh_pts(m, Ntst) + 1); blocks[end] = 1
-    n_blocks = length(blocks)
     J = BA.BlockArray(array_zeros(𝒯, length(u), length(u)), blocks,  blocks)
     po_jacobian_block!(J, coll, u, pars; kwargs...)
     return J
 end
 
 @views function po_jacobian_block!(J::BA.BlockArray,
-                                coll::Collocation,
+                                coll::Collocation{ <: AbstractBifurcationProblem},
                                 u::AbstractVector{𝒯},
                                 pars;
                                 _transpose::Val{TransposeBool} = Val(false),
@@ -837,7 +883,7 @@ end
     return J
 end
 
-@views function jacobian_poocoll_sparse_indx!(coll::Collocation,
+@views function jacobian_poocoll_sparse_indx!(coll::Collocation{ <: AbstractBifurcationProblem},
                                         J::SPA.AbstractSparseMatrix,
                                         u::AbstractVector{𝒯},
                                         pars,
@@ -873,7 +919,6 @@ end
     # loop over the mesh intervals
     rg = UnitRange(1, m+1)
     rgNx = UnitRange(1, n)
-    rgNy = UnitRange(1, n)
 
     for j in 1:Ntst
         LA.mul!(pj, um[:, rg], L) # pj ≈ (L * uj')'
@@ -983,13 +1028,13 @@ function __save_po_solution_coll(coll::Collocation, x, pars)
 end
 
 ####
-function _generate_jacobian(coll::Collocation, J::FullSparseInplace, orbitguess, pars; k...)
+function _generate_jacobian(coll::Collocation, ::FullSparseInplace, orbitguess, pars; k...)
     _J = po_analytical_jacobian_sparse(coll, orbitguess, pars)
-    indx = _get_blocks_from_sparse_matrix(coll, _J)
+    indx = get_blocks(coll, _J)
     return (FullSparseInplace(), _J, indx)
 end
 
-function _generate_jacobian(coll::Collocation, J::DenseAnalyticalInplace, orbitguess, pars; Jcoll_matrix = nothing, k...)
+function _generate_jacobian(coll::Collocation, ::DenseAnalyticalInplace, orbitguess, pars; Jcoll_matrix = nothing, k...)
     _Jcoll_matrix = isnothing(Jcoll_matrix) ? po_analytical_jacobian(coll, orbitguess, pars) : Jcoll_matrix
     return (DenseAnalyticalInplace(), _Jcoll_matrix)
 end
@@ -1021,7 +1066,7 @@ function _jacobian_po(wrap::PeriodicOrbitFunctionalColl, J::Tuple{FullSparseInpl
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const DocStringJacobianPOColl = """
-- `jacobian` Specify the choice of the linear algorithm, which must belong to `(AutoDiffDense(), )`. This is used to select a way of inverting the jacobian dG
+- `jacobian` Specify the choice of the linear algorithm, which must belong to `$_pocoll_jacobian_types`. This is used to select a way of inverting the jacobian dG
     - For `AutoDiffDense()`. The jacobian is formed as a dense Matrix. You can use a direct solver or an iterative one using `options`. The jacobian is formed inplace.
     - For `DenseAnalytical()` Same as for `AutoDiffDense` but the jacobian is formed using a mix of AD and analytical formula.
 """
@@ -1050,13 +1095,13 @@ end
 $(TYPEDSIGNATURES)
 
 This is the Newton solver for computing a periodic orbit using orthogonal collocation method.
-Note that the linear solver has to be apropriately set up in `options`.
+Note that the linear solver has to be appropriately set up in `options`.
 
 # Arguments
 
-Similar to [`newton`](@ref) except that `prob` is a [`Collocation`](@ref).
+Similar to [`newton`](@ref) except that `coll` is a [`Collocation`](@ref).
 
-- `prob` a problem of type `<: Collocation` encoding the shooting functional G.
+- `coll` a discretization of type `<: Collocation` encoding the collocation functional G.
 - `orbitguess` a guess for the periodic orbit.
 - `options` same as for the regular [`newton`](@ref) method.
 
@@ -1071,7 +1116,7 @@ newton(coll::Collocation,
 """
     $(TYPEDSIGNATURES)
 
-This function is similar to `newton(::Collocation, orbitguess, options, jacobianPO; kwargs...)` except that it uses deflation in order to find periodic orbits different from the ones stored in `defOp`. We refer to the mentioned method for a full description of the arguments. The current method can be used in the vicinity of a Hopf bifurcation to prevent the Newton-Krylov algorithm from converging to the equilibrium point.
+This function is similar to `newton(::Collocation, orbitguess, options; kwargs...)` except that it uses deflation in order to find periodic orbits different from the ones stored in `defOp`. We refer to the mentioned method for a full description of the arguments. The current method can be used in the vicinity of a Hopf bifurcation to prevent the Newton-Krylov algorithm from converging to the equilibrium point.
 """# TODO: this is an abomination! coll is a discretization method, not a problem
 function newton(coll::Collocation,
                 orbitguess,
@@ -1079,6 +1124,46 @@ function newton(coll::Collocation,
                 options::NewtonPar;
                 kwargs...)
     _newton_po_from_disc(coll, orbitguess, options; defOp, kwargs...)
+end
+
+# Prepare the linear solver and the jacobian for the collocation continuation.
+# In the COPBLS case, the bordered solver and the jacobian storage have to be
+# (re)built for the current orbit guess. For any other bordered linear solver,
+# only the jacobian is generated and the solver is left untouched.
+function _update_solver_copbls(coll::Collocation, orbitguess,
+                               options::NewtonPar, eigsolver, δ, linear_algo;
+                               Nbls = length(coll) + 2, # +1 for phase condition and +1 for PALC
+                               cache_dim::Int = 1,
+                               build_jacobian::Bool = true)
+    if options.linsolver isa COPLS
+        options = @reset options.linsolver = COPLS(coll)
+    end
+
+    if linear_algo isa COPBLS
+        par = getparams(coll)
+        _Jcoll = po_analytical_jacobian(coll, orbitguess, par)
+        cache = COPCACHE(coll, Val(cache_dim))
+        linear_algo = COPBLS(;
+                        cache,
+                        solver = nothing,
+                        J = similar(_Jcoll, Nbls, Nbls)
+                        )
+        jacPO = nothing
+        if build_jacobian
+            jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, par;
+                            δ,
+                            Jcoll_matrix = @view linear_algo.J[begin:end-1, begin:end-1]
+                            )
+        end
+
+        linear_algo.J .= 0
+        if eigsolver isa FloquetColl
+            eigsolver = @reset eigsolver.cache = COPCACHE(coll, Val(0))
+        end
+        return linear_algo, jacPO, options, eigsolver
+    end
+    jacPO = build_jacobian ? _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll); δ) : nothing
+    return linear_algo, jacPO, options, eigsolver
 end
 
 """
@@ -1091,66 +1176,40 @@ This is the continuation method for computing a periodic orbit using an orthogon
 Similar to [`continuation`](@ref) except that `prob` is a [`Collocation`](@ref). By default, it prints the period of the periodic orbit.
 
 # Keywords arguments
-- `eigsolver` specify an eigen solver for the computation of the Floquet exponents, defaults to `FloquetQaD`
+- `eigsolver` specify an eigen solver for the computation of the Floquet exponents, defaults to `FloquetColl`
 """ # TODO This is a bit of a hack. It should be a Functional not a discretization like Collocation
 function continuation(coll::Collocation,
                     orbitguess,
                     alg::AbstractContinuationAlgorithm,
-                    _contParams::ContinuationPar,
+                    contParams::ContinuationPar,
                     linear_algo::AbstractBorderedLinearSolver;
                     δ = convert(VI.scalartype(orbitguess), getdelta(coll)),
                     eigsolver = FloquetColl(),
                     record_from_solution = nothing,
                     plot_solution = nothing,
                     kwargs...)
-    options = _contParams.newton_options
-
-    if linear_algo isa COPBLS
-        Nbls = length(coll) + 2 # +1 for phase condition and +1 for PALC
-        _Jcoll = po_analytical_jacobian(coll, orbitguess, getparams(coll))
-        cache = COPCACHE(coll, Val(1))
-        linear_algo = COPBLS(;
-                        cache,
-                        solver = nothing,
-                        J = similar(_Jcoll, Nbls, Nbls)
-                        )
-        jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll);
-                        δ,
-                        Jcoll_matrix = @view linear_algo.J[begin:end-1, begin:end-1]
-                        )
-
-        linear_algo.J .= 0
-        lspo = COPLS(COPCACHE(coll, Val(0)))
-        @reset options.linsolver = lspo
-        if eigsolver isa FloquetColl
-            @reset eigsolver.cache = COPCACHE(coll, Val(0))
-        end
-    else
-        # linear_algo = @set linear_algo.solver = FloquetWrapperLS(linear_algo.solver)
-        jacPO = _generate_jacobian(coll, coll.jacobian, orbitguess, getparams(coll); δ)
-    end
-    contParams = _contParams
+    options = get_newton_options(contParams)
+    linear_algo, jacPO, options, eigsolver = _update_solver_copbls(coll, orbitguess, options, eigsolver, δ, linear_algo)
 
     # we have to change the Bordered linear solver to cope with our type FloquetWrapper
     # alg = update(alg, contParams, linear_algo)
 
+    contParams = @set contParams.newton_options.linsolver = options.linsolver
     if compute_eigenelements(contParams)
         contParams = @set contParams.newton_options.eigsolver = eigsolver
     end
 
     # this is to remove this part from the arguments passed to continuation
     _plotsol = modify_po_plot(coll, getparams(coll.prob_vf), getlens(coll.prob_vf); plot_solution)
-
     record_po = RecordForPeriodicOrbits(record_from_solution, BifurcationKit.record_from_solution(coll.prob_vf))
     wrap_coll = PeriodicOrbitFunctionalColl(coll, jacPO, orbitguess, _plotsol, record_po)
 
-    br = continuation(wrap_coll, alg,
+    return continuation(wrap_coll, alg,
                       contParams;
                       kwargs...,
                       kind = PeriodicOrbitCont(),
                       linear_algo
                       )
-    return br
 end
 
 # this function updates the section during the continuation run
@@ -1187,12 +1246,15 @@ end
             end
         end
     end
-    @debug "[collocation] update section: done"
     return true
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # interpolation method
-(sol::POInterpolation{ <: Collocation})(t0) = __interpolate_posolution(sol.pb, t0, getx(sol), getperiod(getprob(sol), getx(sol), nothing))
+(sol::POInterpolation{ <: Collocation})(t0) = __interpolate_posolution(sol.pb,
+                                                                t0,
+                                                                getx(sol),
+                                                                getperiod(getprob(sol), getx(sol), nothing)
+                                                                )
 
 function __interpolate_posolution(coll::Collocation, t0, x::AbstractVector, period)
     xm = get_time_slices(coll, x)
@@ -1209,7 +1271,9 @@ end
     elseif index_t > Ntst
         return xm[:, end]
     end
-    @assert mesh[index_t] <= t <= mesh[index_t+1] "Please open an issue on the website of BifurcationKit.jl"
+    if !(mesh[index_t] <= t <= mesh[index_t+1])
+        error("Please open an issue on the website of BifurcationKit.jl")
+    end
     σ = σj(t, mesh, index_t)
     σs = get_mesh_coll(coll)
     out = zeros(typeof(t), n)
@@ -1224,7 +1288,13 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Perform mesh adaptation of the periodic orbit problem. Modify `pb` and `x` inplace if the adaptation is successfull.
+Perform mesh adaptation of the periodic orbit problem. If the adaptation is successful, the solution `x` is modified inplace and the mesh stored in `coll` is updated.
+
+Return a `NamedTuple` with fields:
+- `success::Bool`: whether the mesh adaptation succeeded.
+- `newτsT`: the new time mesh scaled by the period (i.e. the mesh values in `[0, T]`); the fraction-of-period mesh is `newmesh` in [`_compute_error!`](@ref). It is `nothing` if the mesh is not updated (e.g. when `Ntst < 2` or the monitor function is too small).
+- `ϕ`: the monitor function used for the equipartition.
+- `sol`: the interpolated solution on the new mesh.
 
 See page 367 of [1] and also [2].
 
@@ -1237,50 +1307,77 @@ function compute_error!(coll::Collocation, x::AbstractVector; kw...)
     period = getperiod(coll, x, nothing)
     # get solution, we copy x because it is overwritten at the end of this function
     sol = POInterpolation(deepcopy(coll), copy(x))
-    (; newτsT, ϕ) = _compute_error!(coll, sol, x, period)
+    (;success, newτsT, ϕ) = _compute_error!(coll, sol, x, period; kw...)
     # update solution
     newsol = generate_solution(coll, sol, period)
     x .= newsol
-    success = true
-    return (;success, newτsT, ϕ)
+    return (;success, newτsT, ϕ, sol)
 end
 
-function _compute_error!(coll::Collocation, sol, x::AbstractVector{𝒯}, ΔT;
+"""
+$(TYPEDSIGNATURES)
+
+Core routine of [`compute_error!`](@ref). It computes the monitor function `ϕ` from the jumps of the `m`-th derivative (where `m = ncol`) of the collocation polynomial `sol` at the mid-points of the mesh, and then builds a new equipartitioned mesh `newmesh`. When the adaptation succeeds, the mesh of `coll` is updated inplace via `update_mesh!`.
+
+# Arguments
+- `coll`: the collocation problem.
+- `sol`: the interpolated solution of degree `m`.
+- `::AbstractVector{𝒯}`: the solution vector `x`.
+- `period`: the period of the periodic orbit.
+
+# Keywords
+- `normE = norminf`: norm used to measure the jumps of the derivatives.
+- `verbosity::Bool = false`: if `true`, print information about the new mesh.
+- `K = 𝒯(Inf)`: bound on the ratio `max(ϕ)/min(ϕ)`, used to clamp the monitor function. This corresponds to the field `K` of the `Collocation` struct.
+
+# Returns
+A `NamedTuple` with fields:
+- `success::Bool`: whether the mesh adaptation succeeded.
+- `newmesh`: the new mesh (as time fractions), `nothing` if the mesh is not updated.
+- `newτsT`: the new mesh scaled by the period, `nothing` if the mesh is not updated.
+- `ϕ`: the monitor function.
+"""
+function _compute_error!(coll::Collocation, sol, ::AbstractVector{𝒯}, period;
                         normE = norminf,
                         verbosity::Bool = false,
-                        K = 𝒯(Inf),
-                        par = nothing,
-                        kw...) where 𝒯
-    n, m, Ntst = size(coll) # recall that m = ncol
+                        K = 𝒯(Inf)
+                        ) where 𝒯
+    _, m, Ntst = size(coll) # recall that m = ncol
     # we need to estimate yᵐ⁺¹ where y is the true periodic orbit.
     # sol is the piecewise polynomial approximation of y.
     # However, sol is of degree m, hence ∂(sol, m+1) = 0
     # we thus estimate yᵐ⁺¹ using ∂(sol, m)
     dmsol = ∂(sol, Val(m))
     # we find the values of vm := ∂m(x) at the mid points
-    τsT = getmesh(coll) .* ΔT
+    τsT = getmesh(coll) .* period
     vm = [ dmsol( (τsT[i] + τsT[i+1]) / 2 ) for i = 1:Ntst ]
     ############
     # Approx. IA
-    # this is the function s^{(k)} in the above paper [2] on page 63
+    # this is the function s^{(k)} in the above paper [2] on page 63 (eq. (2.13))
     # we want to estimate sk = s^{(m+1)} which is 0 by definition, pol of degree m
-    if isempty(findall(diff(τsT) .<= 0)) == false
+    if any(diff(τsT) .<= 0)
         @error "[Mesh-adaptation]. The mesh is non monotonic!\nPlease report the error to the website of BifurcationKit.jl"
-        return (success = false, newτsT = τsT, ϕ = τsT)
+        return (success = false, newτsT = τsT, newmesh = nothing, ϕ = τsT)
     end
+    if Ntst < 2
+        @warn "[Mesh-adaptation]. Ntst = $Ntst < 2, mesh adaptation is skipped."
+        return (success = true, newτsT = nothing, newmesh = nothing, ϕ = τsT)
+    end
+    # s^{(k)} is built from the jumps Δv_{i±1/2} = v_{i±1/2} - v_{i-1/2} of the m-th
+    # derivative, which estimate the (m+1)-th derivative of the exact solution.
     sk = zeros(𝒯, Ntst)
-    sk[1] = 2normE(vm[1]) / (τsT[2] - τsT[1])
+    sk[1] = 2normE(vm[2] - vm[1]) / (τsT[3] - τsT[1])
     for i in 2:Ntst-1
-        sk[i] = normE(vm[i])   / (τsT[i+1] - τsT[i-1]) +
-                normE(vm[i+1]) / (τsT[i+2] - τsT[i])
+        sk[i] = normE(vm[i+1] - vm[i])   / (τsT[i+2] - τsT[i]) +
+                normE(vm[i]   - vm[i-1]) / (τsT[i+1] - τsT[i-1])
     end
-    sk[Ntst] = 2normE(vm[end]) / (τsT[end] - τsT[end-2])
+    sk[Ntst] = 2normE(vm[Ntst] - vm[Ntst-1]) / (τsT[Ntst+1] - τsT[Ntst-1])
     ############
     # monitor function
     ϕ = sk.^(1/(m+1))
     # if the monitor function is too small, don't do anything
-    if maximum(ϕ) < 1e-7
-        return (;success = true, newmesh = nothing, ϕ)
+    if maximum(ϕ) < convert(𝒯, 1e-7)
+        return (;success = true, newτsT = nothing, newmesh = nothing, ϕ)
     end
     ϕ = max.(ϕ, maximum(ϕ) / K)
     if length(ϕ) != Ntst
@@ -1304,12 +1401,16 @@ function _compute_error!(coll::Collocation, sol, x::AbstractVector{𝒯}, ΔT;
         θeq = i * c
         # we have that θeq ∈ (θs[ind-1], θs[ind])
         ind = searchsortedfirst(θs, θeq)
-        @assert 2 <= ind <= Ntst+1 "Error with 1 < $ind <= $(Ntst+1). Please open an issue on the website of BifurcationKit.jl"
+        if !(2 <= ind <= Ntst+1)
+            error("Error with 1 < $ind <= $(Ntst+1). Please open an issue on the website of BifurcationKit.jl")
+        end
         α = (θs[ind] - θs[ind-1]) / (τsT[ind] - τsT[ind-1])
         newτsT[i+1] = τsT[ind-1] + (θeq - θs[ind-1]) / α
-        @assert newτsT[i+1] > newτsT[i] "Error. Please open an issue on the website of BifurcationKit.jl"
+        if !(newτsT[i+1] > newτsT[i])
+            error("Error. Please open an issue on the website of BifurcationKit.jl")
+        end
     end
-    newmesh = newτsT ./ ΔT
+    newmesh = newτsT ./ period
     newmesh[end] = 1
 
     if verbosity
@@ -1327,58 +1428,84 @@ function _compute_error!(coll::Collocation, sol, x::AbstractVector{𝒯}, ΔT;
     ############
     # modify meshes
     update_mesh!(coll, newmesh)
-    return (; newmesh, newτsT, ϕ)
+    return (; success = true, newmesh, newτsT, ϕ)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function update_po_coll!(coll::Collocation, po, params, iter, state, update_pred = true)
+"""
+Internal function to perform mesh adaptation of Collocation problem.
+This can be technical when doing mesh adaptation during NS/PD/Fold continuation as the state space of state is not
+necessarily an AbstractVector. In this case, one can pass the hack update_pred = false
+"""
+function update_po_coll!(coll::Collocation, po, params, iter, state::ContState, update_pred = true)
     update_section_every_step = coll.update_section_every_step
     step = state.step
     has_mesh_been_updated = false
+    period = getperiod(coll, po, nothing)
 
     # mesh adaptation
+    # Carefull, state may be updated!
     if converged(state) &&
             meshadapt(coll) &&
             in_bisection(state) == false &&
-            mod_counter(step, update_section_every_step) == 1 &&
+            mod_counter(step, update_section_every_step) &&
             step > 2
         @debug "[Collocation] update mesh"
         has_mesh_been_updated = true
-        old_po = _copy(po) # avoid possible overwrite in compute_error!
-        oldmesh = get_times(coll) .* getperiod(coll, old_po, nothing)
-        adapt = compute_error!(coll, old_po;
+        # we keep a copy of the tangent and of the old mesh so that the tangent
+        # can be re-interpolated onto the new mesh after the adaptation.
+        coll_old = deepcopy(coll)
+        # this resamples po (= state.z.u) onto the new mesh inplace
+        adapt = compute_error!(coll, po;
                     verbosity = coll.verbose_mesh_adapt,
                     K = coll.K,
-                    par = params
                     )
         if ~adapt.success # stop continuation if mesh adaptation fails
+            # don't worry: in this case, coll was not touched.
             return false
         end
     end
-    if converged(state) && mod_counter(step, update_section_every_step) == 1 && in_bisection(state) == false
+
+    if converged(state) && 
+            mod_counter(step, update_section_every_step) && 
+            in_bisection(state) == false
         @debug "[collocation] update section"
         updatesection!(coll, po, params)
     end
-    if has_mesh_been_updated && update_pred
-        # we recompute the tangent predictor
+
+    if has_mesh_been_updated &&
+            update_pred && 
+            state.τ.u isa AbstractVector
+        # we keep a copy of the tangent and of the old mesh so that the tangent
+        # can be re-interpolated onto the new mesh after the adaptation.
+        # we re-interpolate the tangent onto the new mesh and update the predictor
+        # without recomputing the tangent (which would mix different meshes)
         @debug "[collocation] update predictor"
-        getpredictor!(state, iter)
+        τu = _copy(state.τ.u)
+        τinterp = t -> __interpolate_posolution(coll_old, t, τu, period)
+        # τinterp = POInterpolation(coll_old, )
+        τnew = generate_solution(coll, τinterp, period)
+        τnew[end] = τu[end] # restore the period component of the tangent
+        state.τ.u .= τnew
+        update_predictor!(state, iter)
     end
     return true
 end
 
 function update!(wrap::PeriodicOrbitFunctionalColl, iter, state)
     coll = get_discretization(wrap)
-    return update_po_coll!(coll, getx(state), setparam(iter, getp(state)), iter, state)
+    return update_po_coll!(coll, getx(state), getparams(iter, state), iter, state)
 end
 
-function update!(wrap::PeriodicOrbitFunctionalColl, x::POSavedSolutionAndState)
+function restore_problem!(wrap::PeriodicOrbitFunctionalColl, x::POSavedSolutionAndState, pars)
     coll = get_discretization(wrap)
     meshadapt(coll) && update_mesh!(coll, x._mesh)
     updatesection!(coll, x.ϕ, nothing)
     return true
 end
 
-function update!(wrap::PeriodicOrbitFunctionalColl, x::AbstractVector)
+function restore_problem!(wrap::PeriodicOrbitFunctionalColl, po::AbstractVector, pars)
+    coll = get_discretization(wrap)
+    updatesection!(coll, po, pars)
     return true
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

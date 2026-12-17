@@ -3,7 +3,10 @@ struct NormalisedDot{Tdot}
 end
 (dt::NormalisedDot)(x, y) = dt.dot(x, y) / length(x)
 
-__scaling_function_dot_palc(x) = VI.scale!(x, 1/length(x))
+# 1 / length(x) in the scalar type of x: `1 / length(x)` is a Float64 and promotes Float32 states
+_inverse_length(x) = inv(convert(VI.scalartype(x), length(x)))
+
+__scaling_function_dot_palc(x) = VI.scale!(x, _inverse_length(x))
 
 """
 $(TYPEDEF)
@@ -87,7 +90,7 @@ getdot(alg::PALC) = alg.dotθ
 getθ(alg::PALC) = alg.θ
 # we also extend this for ContIterable
 getdot(it::ContIterable) = getdot(it.alg)
-getθ(it::ContIterable) = getθ(it.alg)
+getθ(it::ContIterable) = convert(eltype(it), getθ(it.alg))
 
 # important for bisection algorithm, switch on / off internal adaptive behavior
 internal_adaptation!(alg::PALC, on_or_off::Bool) = internal_adaptation!(alg.tangent, on_or_off)
@@ -101,7 +104,7 @@ function update(alg::PALC, contParams::ContinuationPar, linear_algo::Tla) where 
     if Tla == Nothing
         if isnothing(alg.bls.solver)
             bls = alg.bls
-            return @set alg.bls = update_bls(bls, contParams.newton_options.linsolver)
+            return @set alg.bls = update_bls(bls, get_newton_options(contParams).linsolver)
         end
     else
         return @set alg.bls = linear_algo
@@ -119,7 +122,7 @@ function initialize!(state::AbstractContinuationState,
     # we want to start at (u0, p0), not at (u1, p1)
     _copyto!(state.z, state.z_old)
     # then update the predictor state.z_pred
-    addtangent!(state, nrm)
+    update_predictor!(state, iter, alg, nrm)
 end
 
 function getpredictor!(state::AbstractContinuationState,
@@ -142,7 +145,7 @@ function _getpredictor_palc!(state::AbstractContinuationState,
         gettangent!(state, iter, alg.tangent, getdot(alg))
     end
     # then update the predictor state.z_pred
-    addtangent!(state, nrm)
+    update_predictor!(state, iter, alg, nrm)
 end
 
 update_predictor!(state::AbstractContinuationState,
@@ -154,7 +157,7 @@ function corrector!(state::AbstractContinuationState,
                     it::AbstractContinuationIterable,
                     alg::PALC;
                     kwargs...)
-    if state.z_pred.p <= it.contparams.p_min || state.z_pred.p >= it.contparams.p_max
+    if state.z_pred.p <= getcontparams(it).p_min || state.z_pred.p >= getcontparams(it).p_max
         state.z_pred.p = clamp_predp(state.z_pred.p, it)
         return corrector!(state, it, Natural(); kwargs...)
     end
@@ -190,24 +193,19 @@ function newton_palc(iter::AbstractContinuationIterable,
                     normN = norm,
                     callback = cb_default,
                     kwargs...)
-    prob = iter.prob
+    prob = getprob(iter)
     par = getparams(prob)
-    ϵ = getdelta(prob)
     paramlens = getlens(iter)
     contparams = getcontparams(iter)
-    𝒯 = eltype(iter)
     θ = getθ(iter)
 
     z0 = getsolution(state)
     τ0 = state.τ
     (;z_pred, ds) = state
 
-    (;tol, max_iterations, verbose, α, αmin, linesearch) = contparams.newton_options
+    (;tol, max_iterations, verbose, α, αmin, linesearch) = get_newton_options(contparams)
     (;p_min, p_max) = contparams
     linsolver = get_bordered_linsolver(iter)
-
-    # record the damping parameter
-    α0 = α
 
     N(u, _p) = arc_length_eq(dotθ, u, z0.u, _p - z0.p, τ0.u, τ0.p, θ, ds)
     normAC(resf, resn) = max(normN(resf), abs(resn))
@@ -218,11 +216,7 @@ function newton_palc(iter::AbstractContinuationIterable,
     x_pred = _copy(x)
 
     res_f = residual(prob, x, set(par, paramlens, p));  res_n = N(x, p)
-
-    # dFdp = (F(x, p + ϵ) - res_f) / ϵ
-    dFdp = _copy(residual(prob, x, set(par, paramlens, p + ϵ)))
-    dFdp = minus!!(dFdp, res_f) # dFdp = dFdp - res_f
-    dFdp = VI.scale!(dFdp, one(𝒯) / ϵ)
+    dFdp = R01(FiniteDifferences(), prob, x, set(par, paramlens, p))
 
     res       = normAC(res_f, res_n)
     residuals = [res]
@@ -234,12 +228,8 @@ function newton_palc(iter::AbstractContinuationIterable,
 
     compute = callback((;x, res_f, residual = res, step, contparams, z0, p, residuals, options = (;linsolver)); fromNewton = false, kwargs...)
 
-    while (step < max_iterations) && (res > tol) && line_step && compute
-        # dFdp = (F(x, p + ϵ) - F(x, p)) / ϵ)
-        _copyto!(dFdp, residual(prob, x, set(par, paramlens, p + ϵ)))
-        dFdp = minus!!(dFdp, res_f); dFdp = VI.scale!(dFdp, one(𝒯) / ϵ)
-
-        # compute jacobian
+    while (step < max_iterations) && (res > tol) && line_step && _continues(compute)
+        R01!(FiniteDifferences(), prob, dFdp, x, par, p, res_f)
         J = jacobian(prob, x, set(par, paramlens, p))
         
         # solve linear system
@@ -257,8 +247,8 @@ function newton_palc(iter::AbstractContinuationIterable,
                 # x_pred = x - α * u
                 _copyto!(x_pred, x); x_pred = VI.add!!(x_pred, u, -α)
 
-                p_pred = p - α * up
-                _copyto!(res_f, residual(prob, x_pred, set(par, paramlens, p_pred)))
+                p_pred = clamp(p - α * up, p_min, p_max)
+                residual!(prob, res_f, x_pred, set(par, paramlens, p_pred))
 
                 res_n  = N(x_pred, p_pred)
                 res = normAC(res_f, res_n)
@@ -270,18 +260,21 @@ function newton_palc(iter::AbstractContinuationIterable,
                     line_step = true
                     _copyto!(x, x_pred)
 
-                    # p = p_pred
-                    p  = clamp(p_pred, p_min, p_max)
+                    p = p_pred
                 else
                     α /= 2
                 end
             end
-            # we put back the initial value
-            α = α0
+            # the linesearch failed: res, res_f, res_n still hold the last rejected trial.
+            # Recompute them at the accepted point (x, p).
+            if !line_step
+                residual!(prob, res_f, x, set(par, paramlens, p))
+                res_n  = N(x, p); res = normAC(res_f, res_n)
+            end
         else
             x = minus!!(x, u)
             p = clamp(p - up, p_min, p_max)
-            _copyto!(res_f, residual(prob, x, set(par, paramlens, p)))
+            residual!(prob, res_f, x, set(par, paramlens, p))
             res_n  = N(x, p); res = normAC(res_f, res_n)
         end
 
@@ -294,7 +287,7 @@ function newton_palc(iter::AbstractContinuationIterable,
         compute = callback((;x, res_f, J, residual=res, step, itlinear, contparams, z0, p, residuals, options = (;linsolver)); fromNewton = false, kwargs...)
     end
     verbose && print_nonlinear_step(step, res, 0, true) # display last line of the table
-    flag = (residuals[end] < tol) & callback((;x, res_f, residual = res, step, contparams, p, residuals, options = (;linsolver)); fromNewton = false, kwargs...)
+    flag = _converged(residuals[end] <= tol, callback((;x, res_f, residual = res, step, contparams, p, residuals, options = (;linsolver)); fromNewton = false, kwargs...))
 
     return NonLinearSolution(BorderedArray(x, p),
                             prob,

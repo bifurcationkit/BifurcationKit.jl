@@ -3,6 +3,183 @@ BifurcationKit.jl, Changelog
 
 All notable changes to this project will be documented in this file (hopefully). No performance improvements will be notified but mainly the addition of new methods, the modifications of internal structs, etc.
 
+## [0.9.1]
+
+### Breaking changes
+- Fold continuation of periodic orbits: the `R1` (cusp) test-event is now computed with the correct scalar product for both collocation and shooting
+- `zerovector` and `continuation_potrap` are no longer exported
+
+### Added
+- add `get_periodic_orbit(iter, state)` and `getperiod(iter, state)` to recover the periodic orbit and its period at the current continuation state (including minimally augmented problems); `get_periodic_orbit(br, ind)` now restores the problem state before returning the orbit
+- add `geteigensolver` for `ContIterable`, `ContResult` and `Branch`, and the `get_newton_options` / `get_formulation` / `get_solx` / `get_solp` result accessors
+- add the `R40` / `R50` derivatives of `F` with respect to `x` (fourth and fifth order) to `Jet` / `BifurcationProblem`, with `AutoDiff()` and `FiniteDifferences()` methods; they default to `AutoDiff()`
+- add the optional deflation (`use_deflation = true` by default) to the small-`n` collocation Floquet solver (`FloquetColl`)
+- add Makie plotting methods with docstrings: `plot`/`plot!` of branches, `BifDiagNode` diagrams, eigenvalue diagrams and space-time heatmaps of periodic orbits
+
+### Fixed
+- fix the `R1` cusp test for collocation and shooting Fold events of periodic orbits (see breaking changes)
+- fix the codim 2 bordered solver setup and event labels, and add a dedicated Fold codim 2 event for collocation periodic orbits
+- use `residual!` and `R01!` in continuation correctors to reduce allocations
+- remove the collocation-specific `FoldEig`/`HopfEig` overloads for matrix-based MA problems (they referenced the undefined `_eig_floquet_col`)
+
+### Internal
+- remove the `BandedMatrices` dependency
+- replace the lazy MA jacobian `NamedTuple`s with `MAJacobian(x, params, prob)`; MA linear solvers are now typed on `MAJacobian` and read `.prob` instead of `.pbma`/`.nspb`/`.fldpb` (the redundant NS `hopfpb` field is dropped)
+- refactor codim 2 event detection and (periodic orbit) normal forms, the bifurcation diagram, and add the `_build_ma_problem` helper; unify the Shooting residual/JVP for vectors and `BorderedArray`; use `getparams(iter, state)` for the current parameters and accessors instead of direct field accesses
+
+## [0.9.0]
+
+### Breaking changes 
+- `predictor` now returns an `EquilibriumPredictor` (equilibria), a `PeriodicOrbitPredictor` (periodic orbits) or an `EmptyPredictor` (no bifurcated branch, e.g. Fold) instead of method-dependent `NamedTuple`s / `nothing`. The core fields are `x0, x1, pnew, amp` (equilibria) and `orbitguess, pnew, prob, ampfactor, po` (periodic orbits); the method-specific fields are stored in `extras` (a `NamedTuple`, or `nothing`) and accessed as `pred.extras.<name>`. The former `pred.p` alias and the direct `pred.dsfactor` / `pred.δp` / `pred.ζc` accesses are removed: use `pred.pnew` and `pred.extras.<name>`. Code testing `isnothing(pred)` must use `pred isa EmptyPredictor`. The always-one `time_factor` field of the Collocation period-doubling predictor was removed
+- `BifurcationProblem` / `ODEBifProblem` / `PDEBifProblem` have a new field `restore_problem!`; this adds a type parameter, so archives saved with a previous version cannot be reloaded
+- the `a₃₀` coefficient of the Iooss normal form of a branch point of periodic orbit is renamed `c₃`: it is the coefficient of `ξ³` in the equation for `∂ξ`, not a term in the equation for `∂τ`. The `c3 = a30` alias is removed, so `nf.a30` must be replaced by `nf.c3`
+### Added
+- add `AbstractNormalFormPredictor`, `EquilibriumPredictor`, `PeriodicOrbitPredictor` and `EmptyPredictor` as the return types of `predictor`; the `extras` field is a `NamedTuple`, or `nothing` when there are no method-specific fields; add the `get_predicted_param` accessor for the predicted parameter
+- add the `ReturnCode` enum and the `return_code` / `successful_retcode` accessors (including for `Branch`); `copy(::ContState)` preserves the return code and, when merging branches, the retcodes are combined with a symmetric priority matrix in which `DsLessThanMin` is absorbing and the most informative successful code is kept.
+- add `PitchforkPO`, `TranscriticalPO` and `FoldPO` as bifurcation points of periodic orbits, with dedicated `show` methods and `predictor`s (Fold returns an `EmptyPredictor`)
+- add the Iooss normal form for branch points of periodic orbits (`get_normal_form(...; prm = Val(false))`), with the coefficients `a01, a11, a20, c01, c11, c2, c3`; the pitchfork/transcritical/fold type is determined from `c3`. With `detailed = Val(false)`, only the eigenvectors are computed and a `BranchPointPO` is returned because the type cannot be determined without the normal form coefficients
+- add the `filter_bif_points` hook to `bifurcationdiagram` / `bifurcationdiagram!` to skip selected bifurcation points before computing the bifurcated branch
+- add Makie `plot!` methods for `BifDiagNode`
+- export `getu0`, `getparam` and `setparam`, and fix the `ContResult` / `BifDiagNode` result accessors
+- add `get_periodic_orbit` for `NSMAProblem`, `PDMAProblem` and `FoldMAProblem`, and document/refactor `get_wrap_po` and `_get_shooting_solution`
+
+### Fixed
+- weight the Gauss rows by the mesh step `dt_j` in the solvability conditions and BVP right-hand sides of the Iooss branch-point normal form, making `c01`, `c11` and `c3` mesh independent, and make the bordering of the spectral basis deterministic
+- fix the `c₃` coefficient and the `PitchforkPO` predictor (sign/direction of `∂p` and `δp`) of branch points of periodic orbits
+- fix branch switching for periodic orbit bifurcations: handle the `EmptyPredictor` of Fold points, default the continuation parameters from the branch, pass the user-provided `linear_algo` through, and avoid computing the left eigenvector when only eigenvectors are requested
+- restore the problem state in `bothside` branch switching
+- converge when the residual is exactly equal to `tol` in `Newton`, `PALC`, `MoorePenrose` and `Multiple`
+- remove the type annotation on a keyword argument in the PlotsExt recipes (silences a RecipesBase warning)
+
+## [0.8.9]
+
+### Breaking changes
+- `DAEMassBifProblem` no longer exposes a `Mᵗ` field: the mass matrix, its adjoint and the optional mass derivatives are grouped in a `MassFunction` stored in the field `M`. They are passed through `DAEMassBifProblem(prob, M; Mᵗ = nothing, R01 = FiniteDifferences(), ∇xM = AutoDiff(), type = ConstantMass)` or `re_make`
+- the low-level methods `newton_fold` / `newton_hopf` now take the bordered vectors `(ζ, ζ★)` and the keyword `jacobian_ma` (default `AutoDiff()`); as a consequence `newton(br, ind)` on a Fold / Hopf point uses the matrix-based jacobian by default
+- `get_mass_matrix(::Trapeze)` is renamed `_get_mass_matrix`
+- branch switching now takes the NamedTuples `normal_form_kwargs` and `deflated_newton_kwargs` instead of the flat keywords `nev`, `scaleζ`, `detailed`, `autodiff_nf`, `kwargs_nf`, `verbosedeflation`, `max_iter_deflation` and `perturb`
+- `detailed` is now a `Val{Bool}` for the normal forms, defaulting to `Val(true)`
+- `bothside` is typed as a `Val` (`Val(true)` / `Val(false)`)
+- `multicontinuation` and `continuation(br, ind, opts, disc)` return a `Branch` (possibly holding a vector of branches)
+
+### Added
+- add the mass-adjoint interface `getmassmatrix_adjoint` / `has_massmatrix_adjoint`, and the `MassFunction` structure holding the mass matrix, its adjoint and the optional derivatives `R01` (`∂ₚ⟨w, M(x,p) v⟩`) and `∇x` (`∇ₓ⟨w, M(x,p) v⟩`), exposed through `R01_mass_matrix` / `∇_x_mass_matrix`
+- add the `applyM` field to `MassFunction` (`(x, p, dx) -> M(x,p) * dx`, defaulting to `apply(M(x,p), dx)`) and the `apply_mass_matrix(pb, x, p, dx)` interface; it can be passed through `DAEMassBifProblem(prob, M; applyM = …)` or `re_make`
+- `Trapeze` now resolves its mass matrix from the underlying vector field through `getmassmatrix(prob_vf, x, p)` when the `massmatrix` field is not set, so that a `DAEMassBifProblem` (constant, parameter or state dependent mass) can be discretized; a `massmatrix` provided in the field still takes precedence. For a state dependent `M(x,p)`, the residual evaluates `M` at each time slice while the analytic jacobian treats it as frozen (no `∇ₓM` terms)
+- support mass matrices depending on the state and on the parameters in the Hopf Minimally Augmented formulation (`jacobian_ma = MinAug()` and `MinAugMatrixBased()`): the bordered scalar σ1 now includes the `∂ₓM` and `∂ₚM` contributions, and the former "Non constant mass matrix not taken into account!" guards are removed from `continuation_hopf`
+- add the `jacobian_ma` keyword to `newton_fold` / `newton_hopf`, like in `continuation_fold` / `continuation_hopf`
+- add the `restore_problem!` hook (with `save_solution` / `saved_solution`), used by `bothside` continuation and forwarded by `DAEMassBifProblem` and `WrapTW`
+- add `detailed = Val(false)` to skip the higher-order coefficients of the normal forms
+- a Newton callback can return `NewtonConverged()` to stop the iterations as converged, allowing convergence tests other than `residual < tol`
+- add `geteigensolver` on `ContResult` and a `show` method for `ContinuationPar`
+- `FFTW` is now a direct dependency
+
+### Fixed
+- check the constant mass-matrix restriction in `hopf_normal_form` only when the mass matrix is actually used
+- pass `J = nothing` as a keyword in the `callback` invoked by `_newton`
+- use the right eigenvector in the `c₁₁` coefficient of the PD-Iooss normal form
+- update the predictor in `bothside = Val(true)` continuation, fixing an inert backward branch when the initial parameter lies on `p_min` or `p_max`
+- mark the endpoint as `:converged` only when the branch reaches `p_min` / `p_max`, and as `:guess` otherwise
+- report a NaN final residual as a failure to converge in `newton`
+- drop the spurious infinite eigenvalues of a singular `B` in `DefaultGEig`
+- detect an in-place vector field only when `inplace` is not set
+- scale the scalar (`BorderedArray`) component in place in `R01!`, fixing Fold `MinAug` codim 2 continuation
+- restore the raw saved solution in codim 2 routines and initialise the PD/NS codim 2 vectors with minimal augmentation
+- fix `has_adjoint` for `PeriodicOrbitFunctionalSh{<:Shooting{𝒯p, 𝒯j}}` and refine the periodic orbit normal forms and branch switching
+
+## [0.8.5]
+
+### Breaking changes
+- remove the `massmatrix` field of the minimally augmented formulations
+
+### Added
+- add DAE support: `DAEMassBifProblem` for `M(x,p) du/dt = F(u,p)`, its eigen solver `EigenDAE`, continuation and codim 2 (Fold/Hopf) continuation
+- encode shifted linear systems with `ShiftedOperator` and mass-aware linear solves with `MassAndJacobian` (Floquet, Hopf MA, normal forms)
+- add `_normalize_for_hopf`, `start_with_eigen` for branch switching, and a complex shift in `gev`
+
+## [0.8.4]
+
+### Breaking changes
+- `get_adjoint_basis` is replaced by the methods `_get_kernel_basis_1d_from_eigensolver` / `_get_kernel_basis_1d_from_bls` (resp. the Nd helpers), which now compute the right and left (adjoint) kernel vectors together
+- `__compute_bordered_vectors_fold` / `__compute_bordered_vectors_hopf` are now also used to build the kernel basis of the normal forms (`start_with_eigen = Val(false)`)
+
+### Added
+- add `∫_gauss` to integrate arrays sampled at the Gauss points, i.e. in the row layout of the collocation operator, consistently with `∫`
+- add the keyword `start_with_eigen = Val(true)` to `get_normal_form1d`, `get_normal_formNd` and the codim 2 normal forms (`hopf`, `cusp`, `bogdanov_takens`, `bautin`, `zero_hopf`, `hopf_hopf`): with `start_with_eigen = Val(false)`, the (right/left) kernel basis is built with a bordered linear system (keywords `bls`, `bls_adjoint`, `bls_block`) instead of the eigensolver, which is more robust for large-scale problems. The 1d basis is computed with the bordered-vector solvers `__compute_bordered_vectors_fold` / `__compute_bordered_vectors_hopf` and the Nd basis with `__compute_nd_basis_from_bls`. `bautin_normal_form` also accepts `bls`/`bls_adjoint` like `hopf_normal_form`
+- compute the parameter derivative `dFdp` in the Moore-Penrose algorithm (`newton_moore_penrose`) with the (user provided) `R01`/`R01!` instead of first-order finite differences, and accumulate the number of linear iterations (`itlineartot`)
+
+### Fixed
+- evaluate all the integrands in `neimark_sacker_normal_form_iooss` at the Gauss points and build the RHS of the homological equations `h20`/`h11` in the row layout of the collocation operator. This removes the former `Icoll` mass-matrix pre-scaling and the ad-hoc `h20 ./= 2Ntst` / `h11 ./= 2Ntst` renormalizations.
+- evaluate all the integrands in `period_doubling_normal_form_iooss` at the Gauss points and build the RHS of the homological equations `h₂`/`h₀₁` in the row layout of the collocation operator, normalizing `ψ₁★` with `∫_gauss` so that `<ψ₁★, F(u₀)> = 1/2`. This removes the former `Icoll` mass-matrix pre-scaling and fixes the scaling of the normal form coefficients.
+
+## [0.8.3]
+
+### Breaking changes
+- `detect_codim2_parameters` is renamed `modify_contparams_for_codim2`
+- the method `_compute_bordered_vectors` of the Fold/Hopf/PD/NS MA formulations is refactored into the methods `__compute_bordered_vectors_fold` / `__compute_bordered_vectors_hopf`
+
+### Added
+- add the bordered-vector kernels `__compute_bordered_vectors_fold` / `__compute_bordered_vectors_hopf` which compute the right/left null vectors of the Fold / Hopf jacobians by a bordered linear system (factoring the Fold/Hopf initial eigenvector computation). These methods are also used to build the kernel basis of the normal forms with `start_with_eigen = Val(false)`
+- allow plotting during NS (Neimark-Sacker) continuation
+- Plots backend: plot several codim 1 branches in one figure
+- improve codim 2 continuation of periodic orbits (PD/NS Jacobian borders, events on Fold of PO, simplified `get_normal_form` for codim 2 points of PO)
+
+### Fixed
+- correct `update!` for `NSMAProblem` / `PDMAProblem`
+- robust mesh adaptation for `Collocation` (improved predictor)
+- correct the Hopf predictor at Hopf-Hopf points
+
+## [0.8.2]
+
+- filter infinite eigenvalues in generalized eigenvalue computations (`DefaultEig`)
+
+## [0.8.1]
+
+### Breaking changes
+- 🚦🚦🚦 `update!(prob, x)` becomes `restore_problem!(prob, x, pars)`
+- `getlinsolver`/`getbls` become `get_bordered_linsolver`
+- `OneParamCont`, `TwoParamCont`, `TwoParamPeriodicOrbitCont` become `AbstractOneParamCont`, `AbstractTwoParamCont`, `AbstractTwoParamPeriodicOrbitCont`
+- `_getsolution` becomes `saved_solution`
+- `tangent` field in `MoorePenrose` becomes `predictor`
+- remove `autodiff` keyword argument for computing normal forms
+- `FlowDE` construction is now keyword-based
+- merge BT `nfsupp` into `nf`
+
+### Added
+- add derivatives of the flow w.r.t. the parameter and higher-order differentials `R01`, `R11`, `R20`, `R30` to `Flow`/`FlowDE`, computed with ForwardDiff by default and usable in the Poincaré return map and the normal forms
+- use `monodromy_matrix!` in Shooting and Poincaré Shooting
+- rework the Poincaré return map around `_evolve_flow_prm`; add `R01`, `R11`, `R20`, `R30` methods for `PoincaréMap` and collocation
+- rework the Jet traits: `R01`/`R02`/`R11` are now computed by dispatch on `AutoDiff()`/`FiniteDifferences()` and generalized to any `AbstractBifurcationProblem`
+- save/restore of the Poincaré section for `PoincareShooting` (`POSavedSolutionAndState_PSH`, `BVPSavedSolutionAndState_PSH`), fixing issue #334
+- add `Accumulator` to `DeflationOperator`
+- add eigenvalue solvers `EigenWave` and `GEigenWave` for waves
+- add `__sort_spectrum` and correct the spectrum sorting of `DefaultEig`
+- add mechanism to switch the plot backend: `set_plot_backend!`, `get_plot_backend` with `BK_Plots()`, `BK_Makie()`, `BK_NoPlot()`
+- Makie: add `plot_stability_segments`
+- Plots: add `:dots` style for the unstable part of the branch
+- add defaults to `ContState` fields and `EmptyContState`
+- refactor the generalized eigenvalue computation into `GeneralizedEigenSolver.jl` and the tangents into `Tangents.jl`
+- use an out-of-place formulation for waves
+- add `∫_gauss` to integrate arrays sampled at the Gauss points, i.e. in the row layout of the collocation operator, consistently with `∫`
+- add the keyword `start_with_eigen = Val(true)` to `get_normal_form1d`, `get_normal_formNd` and the codim 2 normal forms (`hopf`, `cusp`, `bogdanov_takens`, `bautin`, `zero_hopf`, `hopf_hopf`): with `start_with_eigen = Val(false)`, the (right/left) kernel basis is built with a bordered linear system (keywords `bls`, `bls_adjoint`, `bls_block`) instead of the eigensolver, which is more robust for large-scale problems. `bautin_normal_form` also accepts `bls`/`bls_adjoint` like `hopf_normal_form`
+- compute the parameter derivative `dFdp` in the Moore-Penrose algorithm (`newton_moore_penrose`) with the (user provided) `R01`/`R01!` instead of first-order finite differences, and accumulate the number of linear iterations (`itlineartot`)
+
+### Fixed
+- evaluate all the integrands of the NS Iooss normal form (`neimark_sacker_normal_form_iooss`) at the Gauss points and build the RHS of the homological equations `h20`/`h11` in the row layout of the collocation operator. This removes the former `Icoll` mass-matrix pre-scaling and the ad-hoc `h20 ./= 2Ntst` / `h11 ./= 2Ntst` renormalizations.
+
+## [0.8.0]
+
+- add a new BVP interface: `BVPModel`, `PeriodicOrbitModel`, `DiscretizedBVP`, `discretize`, `generate_solution`, the discretizers `Shooting`, `Trapeze`, `Collocation` and the problem `BVPBifProblem`
+- add mesh adaptation for BVP problems
+- add user-specified time interval for BVP problems
+- add `BoundaryValueProblemCont` for the continuation of BVP problems
+- add wrapper for deflated continuation of BVP problems
+- add `TimeMesh` structure to support non-uniform meshes for `Trapeze`
+- `SolPeriodicOrbit` becomes `BVPSolution`, `POSolution` becomes `POInterpolation`, `POSolutionAndState` becomes `POSavedSolutionAndState`
+- rename `Trap` into `Trapeze` in the BVP interface
+- `jacobian = :auto` becomes `jacobian = AutoDiffDense()` in BVP Shooting
+- add `normal_form` alias for `get_normal_form`
+
 ## [0.7.3]
 - Remove `AbstractPeriodicOrbitDiscretization`, make subtypes inherit directly from `AbstractBoundaryValueDiscretization`
 - `AbstractPODifferentialDiscretization` → `AbstractDifferentialDiscretization`

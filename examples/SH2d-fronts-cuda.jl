@@ -41,13 +41,14 @@ struct SHEigOp{Tsh <: SHLinearOp, Tσ, Tc} <: BK.AbstractEigenSolver
     σ::Tσ
     cache::Tc
 end
-BK.geteigenvector(eig::SHEigOp, vecs, n::Union{Int, Array{Int64,1}}) = BK.geteigenvector(EigKrylovKit(), vecs, n)
+BK.geteigenvector(::SHEigOp, vecs, n::Union{Int, Array{Int64,1}}) = BK.geteigenvector(EigKrylovKit(), vecs, n)
 
 function SHLinearOp(Nx, lx::T, Ny, ly; AF = AbstractArray{T}) where T
     # AF is a type, it could be CuArray{TY} to run the following on GPU
     k1 = vcat(collect(0:div(Nx,2)), collect(div(Nx,2)+1:Nx-1) .- Nx)
     k2 = vcat(collect(0:div(Ny,2)), collect(div(Ny,2)+1:Ny-1) .- Ny)
-    d2 = [(1-(pi * (kx/lx))^2 - (pi * (ky/ly))^2)^2 + 1 for kx in k1, ky in k2]
+    lxF64 = Float64(lx); lyF64 = Float64(ly)
+    d2 = [(1-(pi * (kx/lxF64))^2 - (pi * (ky/lyF64))^2)^2 + 1 for kx in k1, ky in k2]
     tmpc = Complex.(AF(zeros(T, Nx, Ny)))
     return SHLinearOp(AF(zeros(T, Nx, Ny)), tmpc, AF(d2), plan_fft!(tmpc), plan_ifft!(tmpc))
 end
@@ -74,34 +75,34 @@ Y = -ly .+ 2ly/Ny * collect(0:Ny-1)
 sol0 = [(cos(x) .+ cos(x/2) * cos(sqrt(3) * y/2) ) for x in X, y in Y] .* 0.5
 # heatmap(sol0, color=:viridis)
 
-function (sh::SHLinearOp)(J, rhs::AbstractArray{T}; shift = zero(T), rtol = convert(T, 1e-8)) where {T}
+function (sh::SHLinearOp)(J, rhs::AbstractArray{T}; shift = zero(T), rtol = sqrt(eps(T)), atol = 100rtol) where {T}
     u, l, ν = J
     udiag = @. l + 1 + (2ν) * u - 3 * u^2 - shift
     tmp = copy(udiag); dudiag = copy(udiag)
-    n = size(tmp, 1)
 
     function h(du)
         dudiag .= udiag .* du
         apply!(tmp, sh, dudiag, sh.l1, /)
         return (-1) .* du .+ tmp
     end
-    res, info = KrylovKit.linsolve(h, sh \ rhs; rtol, maxiter = 6, issymmetric = true, krylovdim = 50, atol = 1e-12)
-    return res, true, info.numops
+    res, info = KrylovKit.linsolve(h, sh \ rhs; rtol, maxiter = 12, issymmetric = false, krylovdim = 50, atol)
+    info.converged == 0 && @warn "Linear solver did not converge after $(info.numiter) iterations"
+    return res, info.converged > 0, info.numops
 end
 
 function (sheig::SHEigOp)(J, nev::Int; kwargs...)
     @error "" nev
-    u, l, ν = J
+    u, = J
     (;sh, σ) = sheig
     A = du -> sh(J, du; shift = σ)[1]
 
     # we adapt the krylov dimension as function of the requested eigenvalue number
-    vals, vec, info = KrylovKit.eigsolve(A, sh \ AF(rand(eltype(u), size(u))), nev, :LM, tol = TY(1e-8), maxiter = 20, verbosity = 2, issymmetric = true, krylovdim = max(50, nev + 10))
+    vals, vec, info = KrylovKit.eigsolve(A, sh \ AF(rand(eltype(u), size(u))), nev, :LM, tol = sqrt(eps(eltype(u))), maxiter = 20, verbosity = 2, issymmetric = true, krylovdim = max(50, nev + 10))
     @show 1 ./vals .+ σ
     return 1 ./vals .+ σ, vec, true, info.numops
 end
 
-function F_shfft!(dest, u, p)
+function F_shfft!(dest, u, p, t=0)
     (;l, ν, L) = p
     apply!(dest, L, u, L.l1)
     dest .= @. (-1) * dest + ((l+1) * u + ν * u^2 - u^3)
@@ -123,7 +124,7 @@ prob = BK.BifurcationProblem(F_shfft!, AF(sol0), par, (@optic _.l) ;
     plot_solution = (x, p;kwargs...) -> plotsol!(x; color=:viridis, kwargs...),
     record_from_solution = (x, p; k...) -> norm(x))
 
-opt_new = NewtonPar(verbose = true, tol = TY(1e-6), linsolver = L, eigsolver = Leig, max_iterations = 10)
+opt_new = NewtonPar(verbose = true, tol = max(TY(1e-6), 100eps(TY)), linsolver = L, eigsolver = Leig, max_iterations = 10)
 sol_hexa = @time BK.solve(prob, Newton(), opt_new, normN = norminf);
 println("--> norm(sol) = ", norminf(sol_hexa.u))
 
@@ -183,7 +184,7 @@ end
 @reset br.prob.VF.d2F = d2F_shfft
 @reset br.prob.VF.d3F = d3F_shfft
 
-bpnf = get_normal_form(br, 2; nev = 30, autodiff = false, verbose = true)
+bpnf = get_normal_form(br, 2; nev = 30, verbose = true)
 ####################################################################################################
 # automatic branch switching
 br2 = @time continuation(br, 2, 
@@ -194,7 +195,7 @@ br2 = @time continuation(br, 2,
                         δp = δp,
                         )
 
-plot(br, br2...)
+plot(br, br2)
 
 # less automatic
 δp = 0.001
@@ -205,4 +206,4 @@ br2 = BK.multicontinuation(br, bpnf, (before = rootsNFm, after = rootsNFp),
                             δp = δp,
                             )
 
-plot(br, br2...)
+plot(br, br2)

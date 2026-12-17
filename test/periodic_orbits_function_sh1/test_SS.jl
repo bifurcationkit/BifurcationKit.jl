@@ -33,7 +33,7 @@ let
     section(x::BorderedArray, T, dx, dT) = section(vec(x.u[:,:]), T, vec(dx.u[:,:]), dT)
     par = nothing
 
-    fl = BK.Flow(vf, flow, dflow); @reset fl.flowFull = flow
+    fl = BK.Flow(;F = vf, flow, jvp = dflow, flowFull = flow)
     BK.evolve(fl, Val(:Full), rand(N), par, 0.)
 
     _sh = BK.Shooting(M = M, flow = fl,
@@ -85,7 +85,7 @@ let
     flow(x, p, t) = (u = x ./ (1 .- t .* x), t = t)
     dflow(x, p, dx, t) = (flow(x, p, t)..., du = dx ./ (1 .- t .* x).^2)
 
-    fl = BK.Flow(vf, flow, dflow)
+    fl = BK.Flow(;F = vf, flow, jvp = dflow)
 
     _sh = BK.Shooting(M = M, flow = fl,
                 ds = LinRange(0,1,M+1) |> diff ,
@@ -175,8 +175,10 @@ let
     sectionps = SectionPS(normals, centers)
     probPSh = PoincareShooting(flow = fl, M = M, section = sectionps)
 
+    # TODO correct this
+    # ci = reduce(vcat, BK.projection(probPSh, poguess.vec))
+    ci = reduce(vcat, [BK.R(probPSh, poguess.vec[ii], ii) for ii in 1:M])
 
-    ci = reduce(vcat, BK.projection(probPSh, poguess.vec))
     dci = rand(length(ci))
 
     # we test that we have the analytical version of the flow
@@ -201,12 +203,18 @@ let
     # test the analytical version of the functional
     _out0 = BK.po_jvp(probPSh, ci, par, dci)
     δ = 1e-6
-    _out2 = (BK.po_residual(probPSh, ci .+ δ .* dci, par) .- BK.po_residual(probPSh, ci, par)) ./ δ
-    _out1 = ForwardDiff.derivative(z -> BK.po_residual(probPSh, ci .+ z .* dci, par), 0)
+    residual_along(z) = BK.po_residual(probPSh, ci .+ z .* dci, par)
+    _out2 = (residual_along(δ) .- residual_along(0)) ./ δ
+    _out1 = ForwardDiff.derivative(residual_along, 0)
     display(_out0)
     display(_out1)
     display(_out2)
-    @test _out2 ≈ _out1 atol = 1e-5
+    # the forward difference is off by δ f''/2 + δ² f'''/6 + O(δ³), plus rounding of order eps |f| / δ;
+    # f'' and f''' depend on the random ci and dci, so the bound is computed from them
+    second = ForwardDiff.derivative(t -> ForwardDiff.derivative(residual_along, t), 0)
+    third = ForwardDiff.derivative(s -> ForwardDiff.derivative(t -> ForwardDiff.derivative(residual_along, t), s), 0)
+    bound = δ .* abs.(second) ./ 2 .+ δ^2 .* abs.(third) .+ 4eps() .* abs.(residual_along(0)) ./ δ
+    @test all(abs.(_out2 .- _out1) .<= 2 .* bound)
 end
 ####################################################################################################
 # test minus for POSavedSolutionAndState

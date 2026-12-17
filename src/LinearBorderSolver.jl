@@ -3,7 +3,8 @@ abstract type AbstractBorderedLinearSolver <: AbstractLinearSolver end
 # the following structure, say `struct BDLS <: AbstractBorderedLinearSolver;...;end` 
 # rely on the hypotheses:
 # - the constructor must provide BDLS() and BDLS(::AbstractLinearSolver)
-# - the method (ls::BDLS)(J, dR, dzu, dzp, R, n, ξu, ξp; shift = nothing, dotp = nothing, applyξu! = nothing) must be provided. dotp is the dot product used for the vector space. Writing dotp(x,y) = dot(x,S,y) for some matrix S, the function applyξu! = mul!(y,S,x)
+# - the method (ls::BDLS)(J, dR, dzu, dzp, R, n, ξu, ξp; dotp = nothing, applyξu! = nothing) must be provided. dotp is the dot product used for the vector space. Writing dotp(x,y) = dot(x,S,y) for some matrix S, the function applyξu! = mul!(y,S,x)
+# - the top-left block J may be a matrix, an operator or a ShiftedOperator: shifted / mass-weighted systems (e.g. shift⋅Mass + J) are encoded in the operator, materialized with getmatrix(J) or applied via apply(J, v).
 
 # Reminder: we want to solve the linear system
 # Cramer's rule gives σ = det(J) / det(M)
@@ -17,10 +18,9 @@ function solve_bls_palc(lbs::AbstractBorderedLinearSolver,
                         iter::AbstractContinuationIterable,
                         state::AbstractContinuationState,
                         J, dR, 
-                        R, n::𝒯; 
-                        shift::𝒯s = nothing,
+                        R, n::𝒯;
                         dotp = getdot(iter).dot,
-                        applyξu! = _get_apply_dot(getdot(iter))) where {𝒯, 𝒯s}
+                        applyξu! = _get_apply_dot(getdot(iter))) where {𝒯}
     # the following parameters are used for the pseudo arc length continuation
     # ξu = θ / length(dz.u)
     # ξp = 1 - θ
@@ -30,7 +30,6 @@ function solve_bls_palc(lbs::AbstractBorderedLinearSolver,
                  R, n,
                  θ,          # ξu
                  one(𝒯) - θ; # ξp
-                 shift,
                  dotp,
                  applyξu!)
 end
@@ -82,18 +81,19 @@ BorderingBLS(ls::AbstractLinearSolver) = BorderingBLS(solver = ls)
 
 # solve in dX, dl
 # ┌                           ┐┌  ┐   ┌   ┐
-# │ (shift⋅I + J)     dR      ││dX│ = │ R │
+# │         J          dR     ││dX│ = │ R │
 # │   ξu * dzu'   ξp * dzp    ││dl│   │ n │
 # └                           ┘└  ┘   └   ┘
-function (lbs::BorderingBLS)(J, dR,
+# J is the top-left block: shifted systems (shift⋅Mass + J) are encoded by
+# passing a ShiftedOperator as J
+function (lbs::BorderingBLS{Ts})(J, dR,
                              dzu, dzp::𝒯,
                              R, n::𝒯,
                              ξu::𝒯ξ = one(𝒯), 
                              ξp::𝒯ξ = one(𝒯); 
-                             dotp = lbs.dot, 
-                             shift::𝒯s = nothing,
+                             dotp = lbs.dot,
                              applyξu! = nothing # A CORRIGER
-                             ) where {𝒯, 𝒯ξ <: Number, 𝒯s}
+                             ) where {𝒯, 𝒯ξ <: Number, Ts <: AbstractLinearSolver}
     # the following parameters are used for the basic arc length continuation
     # ξu = θ / length(dz.u)
     # ξp = 1 - θ
@@ -102,8 +102,8 @@ function (lbs::BorderingBLS)(J, dR,
     # it is better to directly use dotp instead of rescaling ξu
 
     k = 0 # number of BEC iterations
-    BEC0(x, y) = BEC(lbs, J, dR, dzu, dzp, x, y, ξu, ξp; shift, dotp)
-    res_bec(x, y) = residualBEC(lbs, J, dR, dzu, dzp, R, n, x, y, ξu, ξp; shift, dotp)
+    BEC0(x, y) = BEC(lbs, J, dR, dzu, dzp, x, y, ξu, ξp; dotp)
+    res_bec(x, y) = residualBEC(lbs, J, dR, dzu, dzp, R, n, x, y, ξu, ξp; dotp)
 
     dX, dl, cv, itlinear = BEC0(R, n)
 
@@ -122,19 +122,14 @@ function (lbs::BorderingBLS)(J, dR,
     return dX, dl, cv, itlinear
 end
 
-function BEC(lbs::BorderingBLS,
+function BEC(lbs::BorderingBLS{Ts},
              J,   dR,
              dzu, dzp,
              R, n::𝒯,
              ξu::𝒯ξ = one(𝒯), 
              ξp::𝒯ξ = one(𝒯);
-             shift::𝒯s = nothing,
-             dotp = lbs.dot)  where {𝒯, 𝒯ξ, 𝒯s}
-    if isnothing(shift)
-        x1, δx, success, itlinear = lbs.solver(J, R, dR)
-    else
-        x1, δx, success, itlinear = lbs.solver(J, R, dR; a₀ = shift)
-    end
+             dotp = lbs.dot)  where {𝒯, 𝒯ξ, Ts <: AbstractLinearSolver}
+    x1, δx, success, itlinear = lbs.solver(J, R, dR)
     ~success && @debug "Linear solver failed to converge in BorderingBLS."
 
     dl = (n - dotp(dzu, x1) * ξu) / (dzp * ξp - dotp(dzu, δx) * ξu)
@@ -150,15 +145,11 @@ function residualBEC(lbs::BorderingBLS,
                             dX, dl,
                             ξu::𝒯ξ = one(𝒯), 
                             ξp::𝒯ξ = one(𝒯);
-                            shift::𝒯s = nothing, 
-                            dotp = lbs.dot) where {𝒯, 𝒯ξ, 𝒯s}
+                            dotp = lbs.dot) where {𝒯, 𝒯ξ}
     # we check the precision of the solution from the bordering algorithm
     # at this point, δx is not used anymore, we can use it for computing the residual
-    # hence δx = R - (shift⋅I + J) * dX - dl * dR
+    # hence δX = R - J * dX - dl * dR (J may be a ShiftedOperator)
     δX = apply(J, dX)
-    if ~isnothing(shift)
-        VI.add!(δX, dX, shift)
-    end
     VI.add!(δX, dR, dl)
     VI.add!(δX, R, 1, -1)
     δl = n - ξp * dzp * dl - ξu * dotp(dzu, dX)
@@ -172,18 +163,18 @@ end
 # └         ┘
 function solve_bls_block(lbs::BorderingBLS, 
                          J, 
-                         b::NTuple{M, 𝒯vec}, 
-                         c::NTuple{M, 𝒯vec}, 
+                         b::NTuple{M, <:AbstractArray}, 
+                         c::NTuple{M, <:AbstractArray}, 
                          d::AbstractMatrix, 
                          rhst, 
-                         rhsb) where {M, 𝒯vec <: AbstractArray}
+                         rhsb) where {M}
     m = size(d, 1)
     if ~(length(b) == length(c) == m == M)
         error("Linear bordered solver, wrong sizes!")
     end
 
     x1, cv, it = lbs.solver(J, rhst)
-    x2s = Vector{𝒯vec}()
+    x2s = Vector{eltype(b)}()
     its = Int[]
     cv = true
     for ii in eachindex(b)
@@ -225,23 +216,20 @@ MatrixBLS() = MatrixBLS(nothing)
 # case of a scalar additional linear equation
 # solve in dX, dl
 # ┌                           ┐┌  ┐   ┌   ┐
-# │ (shift⋅I + J)     dR      ││dX│ = │ R │
+# │          J         dR     ││dX│ = │ R │
 # │   ξu * dzu'   ξp * dzp    ││dl│   │ n │
 # └                           ┘└  ┘   └   ┘
+# J is the top-left block; shifted / mass-weighted systems (a₀⋅Mass + a₁⋅J) are
+# encoded by passing a ShiftedOperator as J, materialized with getmatrix(J)
 function (lbs::MatrixBLS)(J, dR,
                           dzu, dzp::𝒯, 
                           R::AbstractVecOrMat, n::𝒯,
                           ξu::𝒯 = one(𝒯), 
                           ξp::𝒯 = one(𝒯);
-                          shift::𝒯s = nothing, 
                           dotp = nothing,
-                          applyξu! = nothing)  where {𝒯 <: Number, 𝒯s}
+                          applyξu! = nothing)  where {𝒯 <: Number}
 
-    if isnothing(shift)
-        A = J
-    else
-        A = J + shift * LA.I
-    end
+    A = getmatrix(J)
     # USE BLOCK ARRAYS LAZY?
     # A = hcat(A, dR)
     # A = vcat(A, hcat(adjoint(dzu .* ξu), dzp * ξp))
@@ -296,12 +284,11 @@ Composite type to save the bordered linear system with expression
 
 It then solved using Matrix Free algorithm applied to the full operator and not just J as for MatrixFreeBLS
 """
-struct MatrixFreeBLSmap{Tj, Ta, Tb, Tc, Ts, Td}
+struct MatrixFreeBLSmap{Tj, Ta, Tb, Tc, Td}
     J::Tj
     a::Ta
     b::Tb
     c::Tc
-    shift::Ts
     dot::Td # possibly custom dot product
 end
 
@@ -312,11 +299,7 @@ function (lbmap::MatrixFreeBLSmap)(x::AbstractArray)
     xu = @view x[begin:end-1]
     xp = x[end]
     # _copyto!(out.u, apply(lbmap.J, x.u))
-    if isnothing(lbmap.shift)
-        out[begin:end-1] .= apply(lbmap.J, xu) .+ xp .* lbmap.a
-    else # we do this to fuse for-loops
-        out[begin:end-1] .= apply(lbmap.J, xu) .+ xp .* lbmap.a .+ xu .* lbmap.shift
-    end
+    out[begin:end-1] .= apply(lbmap.J, xu) .+ xp .* lbmap.a
     out[end] = lbmap.dot(lbmap.b, xu)  + lbmap.c  * xp
     return out
 end
@@ -327,9 +310,6 @@ function (lbmap::MatrixFreeBLSmap)(x::BorderedArray{Tv, Tp}) where {Tv, Tp <: Nu
     out = VI.zerovector(x)
     _copyto!(out.u, apply(lbmap.J, x.u))
     VI.add!(out.u, lbmap.a, x.p)
-    if isnothing(lbmap.shift) == false
-        VI.add!(out.u, x.u, lbmap.shift)
-    end
     out.p = lbmap.dot(lbmap.b, x.u) + lbmap.c * x.p
     return out
 end
@@ -340,9 +320,6 @@ function (lbmap::MatrixFreeBLSmap{Tj, Ta, Tb})(x::BorderedArray) where {Tj, Ta <
     _copyto!(out.u, apply(lbmap.J, x.u))
     for ii in eachindex(lbmap.a)
         VI.add!(out.u, lbmap.a[ii], x.p[ii])
-    end
-    if isnothing(lbmap.shift) == false
-        VI.add!(out.u, x.u, lbmap.shift)
     end
     out.p .= lbmap.c * x.p
     for ii in eachindex(lbmap.b)
@@ -355,9 +332,6 @@ function (lbmap::MatrixFreeBLSmap{Tj, Ta, Tb})(x::BorderedArray{Tv, Tp}) where {
     out = VI.zerovector(x)
     _copyto!(out.u, apply(lbmap.J, x.u))
     VI.add!(out.u, lbmap.a, x.p)
-    if isnothing(lbmap.shift) == false
-        VI.add!(out.u, x.u, lbmap.shift)
-    end
     out.p = lbmap.dot(lbmap.b, x.u) + lbmap.c * x.p
     return out
 end
@@ -378,9 +352,6 @@ function (lbmap::MatrixFreeBLSmap{Tj, Ta, Tb})(x::AbstractArray) where {Tj, Ta <
         VI.add!(outu, lbmap.a[ii], xp[ii])
     end
 
-    if isnothing(lbmap.shift) == false
-        VI.add!(outu, xu, lbmap.shift)
-    end
     outp .= lbmap.c * xp
     for ii in eachindex(lbmap.b)
         outp[ii] += lbmap.dot(lbmap.b[ii], xu)
@@ -395,7 +366,7 @@ This struct is used to provide a bordered linear solver based on a matrix free o
 
 # Constructor
 
-    MatrixFreeBLS(solver, ::Bool)
+    MatrixFreeBLS(solver, use_bordered_array::Bool)
 
 # Internal fields
 
@@ -425,12 +396,11 @@ function (lbs::MatrixFreeBLS{S})(J,   dR,
                                  dzu, dzp::𝒯, 
                                  R,   n::𝒯,
                                  ξu::𝒯ξ = 1, 
-                                 ξp::𝒯ξ = 1; 
-                                 shift = nothing, 
+                                 ξp::𝒯ξ = 1;
                                  dotp = LA.dot,
                                  applyξu! = nothing
                                  ) where {𝒯 <: Number, 𝒯ξ, S}
-    linearmap = MatrixFreeBLSmap(J, dR, VI.scale(dzu, ξu), dzp * ξp, shift, dotp)
+    linearmap = MatrixFreeBLSmap(J, dR, VI.scale(dzu, ξu), dzp * ξp, dotp)
     rhs = lbs.use_bordered_array ? BorderedArray(_copy(R), n) : vcat(R, n)
     sol, cv, it = lbs.solver(linearmap, rhs)
     return get_vec_bls(sol), get_par_bls(sol), cv, it
@@ -440,17 +410,16 @@ end
 function solve_bls_block(lbs::MatrixFreeBLS, 
                                 J, a,
                                 b, c, 
-                                rhst, rhsb; 
-                                shift::𝒯s = nothing, 
-                                dotp = LA.dot) where {𝒯s}
-    linearmap = MatrixFreeBLSmap(J, a, b, c, shift, dotp)
+                                rhst, rhsb;
+                                dotp = LA.dot)
+    linearmap = MatrixFreeBLSmap(J, a, b, c, dotp)
     rhs = lbs.use_bordered_array ? BorderedArray(_copy(rhst), rhsb) : vcat(rhst, rhsb)
     sol, cv, it = lbs.solver(linearmap, rhs)
     return get_vec_bls(sol, length(a)), get_par_bls(sol, length(a)), cv, it
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Linear Solvers based on a bordered solver
-# !!!! This one is used as a linear Solver, not as a Bordered one
+# !!!! This one is used as a linear solver, not as a bordered one
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 $(TYPEDEF)
@@ -481,9 +450,7 @@ end
 function  (l::LSFromBLS)(J, rhs1, rhs2)
     F = LA.factorize(J[begin:end-1,begin:end-1])
     x1, x2, flag1, it1 = l.solver(F, Array(J[begin:end-1,end]), Array(J[end,begin:end-1]), J[end, end], (@view rhs1[begin:end-1]), rhs1[end])
-
     y1, y2, flag2, it2 = l.solver(F, Array(J[begin:end-1,end]), Array(J[end,begin:end-1]), J[end, end], (@view rhs2[begin:end-1]), rhs2[end])
-
     return vcat(x1, x2), vcat(y1, y2), flag1 & flag2, (1, 1)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

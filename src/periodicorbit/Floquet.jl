@@ -56,14 +56,14 @@ struct FloquetQaD{E <: AbstractEigenSolver } <: AbstractFloquetSolver
 end
 geteigenvector(eig::FloquetQaD, vecs, n::Union{Int, AbstractVector{Int64}}) = geteigenvector(eig.eigsolver, vecs, n)
 
-function compute_eigenvalues(fl::FloquetQaD, iter::ContIterable, state, u0, par, nev = iter.contparams.nev; k...)
+function compute_eigenvalues(fl::FloquetQaD, iter::ContIterable, state, u0, par, nev = getcontparams(iter).nev; k...)
     wrap = get_wrap_po(iter)
-    if fl.matrix_free
+    monodromy = if fl.matrix_free
         # Matrix Free version
-        monodromy = dx -> MonodromyQaD_matrix_free(get_discretization(wrap), u0, par, dx)
+        dx -> MonodromyQaD_matrix_free(get_discretization(wrap), u0, par, dx)
     else
         J = jacobian(wrap, u0, par) # TODO must not be computed, cf TRAP
-        monodromy = MonodromyQaD(get_discretization(wrap), J, u0, par)
+         MonodromyQaD(get_discretization(wrap), J, u0, par)
     end
     vals, vecs, cv, info = fl.eigsolver(monodromy, nev; iter, state, k...)
 
@@ -97,11 +97,9 @@ function MonodromyQaD_matrix_free(sh::Shooting, x, p, du::AbstractVector)
     # extract the time slices
     xv = @view x[begin:end-1]
     xc = reshape(xv, N, M)
-
     out = copy(du)
 
-    for ii in 1:M
-        # call the jacobian of the flow
+    for ii in 1:M  # call the jacobian of the flow
         @views out .= evolve(sh.flow, Val(:SerialdFlow), xc[:, ii], p, out, sh.ds[ii] * T).du
     end
     return out
@@ -230,14 +228,14 @@ function MonodromyQaD(sh::PoincareShooting, J::AbstractMatrix, x, p)
     N = div(Nj, M)
 
     if M == 1
-        return I - J
+        return LA.I - J
     end
 
     mono = copy(J[N+1:2N, 1:N])
     tmp = similar(mono)
     r1 = mod(2N, Nj)
     r2 = N
-    for ii = 1:M-1
+    for _ = 1:M-1
         # mono .= J[r+1:r+N, r+1:r+N] * mono
         @views LA.mul!(tmp, J[r1+1:r1+N, r2+1:r2+N], mono)
         mono .= tmp
@@ -253,13 +251,10 @@ end
 # This function is used to reconstruct the spatio-temporal eigenvector of the shooting functional sh
 # at position x from the Floquet eigenvector ζ
 @views function (fl::FloquetQaD)(::Val{:ExtractEigenVector}, powrap::PeriodicOrbitFunctionalSh{ <: PoincareShooting}, x_bar::AbstractVector, p, ζ::AbstractVector)
-    # get the shooting problem
     psh = get_discretization(powrap)
-
     #  ζ is of size (N-1)
     M = get_mesh_size(psh)
     Nm1 = length(ζ)
-    dx = similar(x_bar, length(ζ) + 1)
 
     x_barc = reshape(x_bar, Nm1, M)
     xc = similar(x_bar, Nm1 + 1)
@@ -280,101 +275,84 @@ end
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Trapeze
-
 # Matrix-Free version of the monodromy operator
-@views function MonodromyQaD_matrix_free(trap::Trapeze, u0, par, du::AbstractVector)
-    # extraction of various constants
+function MonodromyQaD_matrix_free(trap::Trapeze, po, par, du::AbstractVector)
+    @assert hasmassmatrix(trap) == false # TODO: correct this
     M, N = size(trap)
-
-    # period of the cycle
-    T = getperiod(trap, u0)
-
-    # time step
-    h =  T * get_time_step(trap, 1)
+    T = getperiod(trap, po)
+    h =  T * get_time_step(trap, 1) # current time step
     𝒯 = typeof(h)
 
     out = copy(du)
+    po_s = get_time_slices(po, N, M)
+    Jac(i) = jacobian(trap.prob_vf, (@view po_s[:, i]), par)
 
-    u0c = get_time_slices(u0, N, M)
-
-    out .= out .+ h/2 .* apply(jacobian(trap.prob_vf, u0c[:, M-1], par), out)
-    # res = (I - h/2 * jacobian(trap.prob_vf, u0c[:, 1])) \ out
-
-    res, _ = trap.linsolver(jacobian(trap.prob_vf, u0c[:, 1], par), out; a₀ = one(𝒯), a₁ = -h/2)
+    out .= out .+ h/2 .* apply(Jac(M-1), out)
+    res, _ = trap.linsolver(ShiftedOperator(J = Jac(1), a₀ = one(𝒯), a₁ = -h/2), out) # res = (I - h/2 * Jac(1)) \ out
     out .= res
 
     for ii in 2:M-1
         h =  T * get_time_step(trap, ii)
-        out .= out .+ h/2 .* apply(jacobian(trap.prob_vf, u0c[:, ii-1], par), out)
-        # res = (I - h/2 * jacobian(trap.prob_vf, u0c[:, ii])) \ out
-        res, _ = trap.linsolver(jacobian(trap.prob_vf, u0c[:, ii], par), out; a₀ = one(𝒯), a₁ = -h/2)
+        out .= out .+ h/2 .* apply(Jac(ii-1), out)
+        res, _ = trap.linsolver(ShiftedOperator(J = Jac(ii), a₀ = one(𝒯), a₁ = -h/2), out) # res = (I - h/2 * Jac(ii)) \ out
         out .= res
     end
-
     return out
 end
 
 # This function is used to reconstruct the spatio-temporal eigenvector of the Trapeze functional
 # at position x from the Floquet eigenvector ζ
-function (fl::FloquetQaD)(::Val{:ExtractEigenVector}, powrap::PeriodicOrbitFunctionalTrap, u0::AbstractVector, par, ζ::AbstractVector)
-    # get the Trapeze problem
-    disc = get_discretization(powrap)
-
-    # extraction of various constants
-    M, N = size(disc)
-
-    # period of the cycle
-    T = getperiod(disc, u0)
-
-    # time step
-    h =  T * get_time_step(disc, 1)
-    Typeh = typeof(h)
+function (fl::FloquetQaD)(::Val{:ExtractEigenVector}, powrap::PeriodicOrbitFunctionalTrap, po::AbstractVector, par, ζ::AbstractVector)
+    trap = get_discretization(powrap)
+    M, N = size(trap)
+    T = getperiod(trap, po)
+    h =  T * get_time_step(trap, 1) # current time step
+    𝒯 = typeof(h)
 
     out = copy(ζ)
+    po_s = get_time_slices(po, N, M)
+    Jac(i) = jacobian(trap.prob_vf, (@view po_s[:, i]), par)
 
-    u0c = get_time_slices(u0, N, M)
-
-    @views out .= out .+ h/2 .* apply(jacobian(disc.prob_vf, u0c[:, M-1], par), out)
-    # res = (I - h/2 * disc.J(u0c[:, 1])) \ out
-    @views res, _ = disc.linsolver(jacobian(disc.prob_vf, u0c[:, 1], par), out; a₀ = convert(Typeh, 1), a₁ = -h/2)
+    @views out .= out .+ h/2 .* apply(Jac(M-1), out)
+    # res = (I - h/2 * trap.J(po_s[:, 1])) \ out
+    @views res, _ = trap.linsolver(ShiftedOperator(J = Jac(1), a₀ = convert(𝒯, 1), a₁ = -h/2), out)
     out .= res
     out_a = [copy(out)]
-    # push!(out_a, copy(out))
 
     for ii in 2:M
-        h =  T * get_time_step(disc, ii)
-        @views out .= out .+ h/2 .* apply(jacobian(disc.prob_vf, u0c[:, ii-1], par), out)
-        # res = (I - h/2 * disc.J(u0c[:, ii])) \ out
-        @views res, _ = disc.linsolver(jacobian(disc.prob_vf, u0c[:, ii], par), out; a₀ = convert(Typeh, 1), a₁ = -h/2)
+        h =  T * get_time_step(trap, ii) # current time step
+        @views out .= out .+ h/2 .* apply(Jac(ii-1), out)
+        # res = (I - h/2 * trap.J(po_s[:, ii])) \ out
+        @views res, _ = trap.linsolver(ShiftedOperator(J = Jac(ii), a₀ = convert(𝒯, 1), a₁ = -h/2), out)
         out .= res
         push!(out_a, copy(out))
     end
-    # push!(out_a, copy(ζ))
-
     return out_a
 end
 
+__mono_matrix_block(Mᵢ, Hᵢ) = Array(Mᵢ) \ Array(Hᵢ)
+
 # Compute the monodromy matrix at `u0` explicitly, not suitable for large systems
-function MonodromyQaD(trap::Trapeze, J, u0, par)
-    # extraction of various constants
+function MonodromyQaD(trap::Trapeze, J, po, par)
     M, N = size(trap)
-
-    # period of the cycle
-    T = getperiod(trap, u0)
-
-    # time step
+    T = getperiod(trap, po)
+    # current time step
     h =  T * get_time_step(trap, 1)
+    po_s = get_time_slices(po, N, M)
+    Mass = _get_mass_matrix(trap, (@view po_s[:, 1]), par, Val(true))
 
-    u0c = get_time_slices(u0, N, M)
+    Jac(i) = jacobian(trap.prob_vf, (@view po_s[:, i]), par)
 
-    @views mono = Array(LA.I - h/2 * (jacobian(trap.prob_vf, u0c[:, 1], par))) \ Array(LA.I + h/2 * jacobian(trap.prob_vf, u0c[:, M-1], par))
+    mono = __mono_matrix_block(Mass - h/2 * Jac(1), 
+                               Mass + h/2 * Jac(M-1))
     temp = similar(mono)
 
     for ii in 2:M-1
-        # for some reason, the next line is faster than doing (I - h/2 * (trap.J(u0c[:, ii]))) \ ...
+        # for some reason, the next line is faster than doing (I - h/2 * (Jac(ii]) \ ...
         # also I - h/2 .* J seems to hurt (a little) the performances
         h =  T * get_time_step(trap, ii)
-        @views temp = Array(LA.I - h/2 * (jacobian(trap.prob_vf, u0c[:, ii], par))) \ Array(LA.I + h/2 * jacobian(trap.prob_vf, u0c[:, ii-1], par))
+        @views temp = __mono_matrix_block(Mass - h/2 * Jac(ii),
+                                          Mass + h/2 * Jac(ii-1))
         mono .= temp * mono
     end
     return mono
@@ -436,7 +414,7 @@ end
 
 geteigenvector(fl::FloquetGEV, vecs, n::Union{Int, AbstractVector{Int64}}) = geteigenvector(fl.eigsolver, vecs, n)
 
-function compute_eigenvalues(eig::FloquetGEV, iter::ContIterable{Tkind}, state, u0, par, nev = iter.contparams.nev; k...) where {Tkind <: AbstractContinuationKind}
+function compute_eigenvalues(eig::FloquetGEV, iter::ContIterable{Tkind}, state, u0, par, nev = getcontparams(iter).nev; k...) where {Tkind <: AbstractContinuationKind}
     wrappo = getprob(iter)
     disc = get_discretization(wrappo)
     J = jacobian(wrappo, u0, par)
@@ -537,15 +515,17 @@ struct FloquetColl{E <: AbstractEigenSolver, C} <: AbstractFloquetSolver
     cache::C
     "Whether to use optimized COP to compute the Floquet exponents. Note that this does not work well for sparse matrices. Defaults to `true`."
     small_n::Bool
+    "Apply procedure 3.2 in [3]."
+    use_deflation::Bool
 end
 
-function FloquetColl(;eigls::AbstractEigenSolver = DefaultEig(), cache = nothing, small_n = true)
+function FloquetColl(;eigls::AbstractEigenSolver = DefaultEig(), cache = nothing, small_n = true, use_deflation = true)
     eigls2 = _check_floquet_options(eigls)
-    return FloquetColl(eigls2, cache, small_n)
+    return FloquetColl(eigls2, cache, small_n, use_deflation)
 end
 FloquetColl(eigls::FloquetColl) = eigls
 
-function compute_eigenvalues(eig::FloquetColl, iter::ContIterable{Tkind}, state, u0, par, nev = iter.contparams.nev; k...) where {Tkind <: AbstractContinuationKind}
+function compute_eigenvalues(eig::FloquetColl, iter::ContIterable{Tkind}, state, u0, par, nev = getcontparams(iter).nev; k...) where {Tkind <: AbstractContinuationKind}
     wrapcoll = get_wrap_po(iter)
     coll = get_discretization(wrapcoll)
     J = jacobian(wrapcoll, u0, par)
@@ -555,13 +535,21 @@ end
 function (eig::FloquetColl)(coll, J, nev; kwargs...)
     n, m, Ntst = size(coll)
     if eig.small_n && ~isnothing(eig.cache)
-        return _eig_floquet_coll_small_n(J, n, m, Ntst, nev, eig.cache)
+        return _eig_floquet_coll_small_n(J, n, m, Ntst, nev, eig.cache, eig.use_deflation)
     else
         return _eig_floquet_coll(J, n, m, Ntst, nev, eig.cache)
     end
 end
 
-@views function _eig_floquet_coll_small_n(J::AbstractMatrix{𝒯}, n, m, Ntst, nev, cop_cache::COPCACHE{dim}) where {𝒯, dim}
+function _reflection(x)
+    v = copy(x)
+    v[1] += sign(x[1]) * norm(x)  # Adjust the first component
+    v ./= v[1]
+    β = 2 / LA.dot(v, v)  # Compute scaling factor
+    return β, v
+end
+
+@views function _eig_floquet_coll_small_n(J::AbstractMatrix{𝒯}, n, m, Ntst, nev, cop_cache::COPCACHE{dim}, use_deflation::Bool) where {𝒯, dim}
     coll = cop_cache.coll
     nbcoll = n * m
     Npo = length(coll) + 1
@@ -579,21 +567,46 @@ end
     P1 = Jext_gauss[1:n, 1:n]
     P0 = Jext_gauss[1:n, n+1:2n]
 
-    vals_b = LA.eigvals(P0, -P1)
-    logvals = Complex{𝒯}[]
-
-    for ev in vals_b
-        if true#isfinite(ev)
-            push!(logvals, -log(Complex(ev)))
+    if ~use_deflation
+        vals_b = LA.eigvals(P0, -P1)
+        logvals = Complex{𝒯}[]
+        for ev in vals_b
+            if true#isfinite(ev)
+                push!(logvals, -log(Complex(ev)))
+            end
         end
+        nev = min(n, nev, length(logvals))
+    else
+        C0 = P0
+        C1 = -P1
+        F = LA.svd(C0 - C1)
+        # apply Householder transformation H1 = F.Vt'
+        C0 .= C0 * F.Vt'
+        C1 .= C1 * F.Vt'
+        # Householder transformation H2
+        n0 = norm(C0[:, end])
+        n1 = norm(C1[:, end])
+        X = @. (C0[:, end] / n0 + C1[:, end] / n1) / 2
+        β, V = _reflection(X)
+        LA.reflectorApply!(V, β, C0)
+        LA.reflectorApply!(V, β, C1)
+
+        vals_b = LA.eigvals(C0[2:end, 1:end-1], C1[2:end, 1:end-1])
+
+        vals = Complex{𝒯}[C0[1, end] / C1[1, end]]
+        for ev in vals_b
+            if iszero(ev)
+                push!(vals, Complex{𝒯}(Inf, Inf))
+            else
+                push!(vals, ev)
+            end
+        end
+        nev = min(n, nev)
+        logvals = @. -log(Complex(vals))
     end
-
-    nev = min(n, nev, length(logvals))
-    I = sortperm(logvals, by = real, rev = true)[1:nev]
-
     # floquet exponents
+    I = sortperm(logvals, by = real, rev = true)[1:nev]
     σ = logvals[I]
-
     # give indications on the precision on the Floquet coefficients
     _display_floquet_cv_info(σ)
     return σ, nothing, true, 1
@@ -601,7 +614,7 @@ end
 
 @views function _eig_floquet_coll(J::AbstractMatrix{𝒯}, N, m, Ntst, nev, cache = nothing) where {𝒯}
     nbcoll = N * m
-    In = LinearAlgebra.I(N)
+    In = LA.I(N)
 
     # Condensation of parameters:
     # this removes the internal unknowns of each mesh interval
@@ -698,13 +711,13 @@ end
         p = F.p
         # Lₜ = LowerTriangular(F.L) # zero allocation?
         Lₜ = F.L
-        for i in axes(Lₜ, 1); Lₜ[i,i] = one(𝒯); end
+        for i in axes(Lₜ, 1); Lₜ[i, i] = one(𝒯); end
 
         # # we put the blocks in Jcop
         # Jcop[rg, rg .+ N] .= UpperTriangular(F.factors)
         push!(upper_triangular, F.U)
 
-        # # Jcop[rg, rN] .= F.L \ (F.P * J[rg, rN])
+        # Jcop[rg, rN] .= F.L \ (F.P * J[rg, rN])
         # blockₙ .= J[rg, rN][p,:]
         # ldiv!(blockₙ₂, Lₜ, blockₙ)
         # Jcop[rg, rN] .= blockₙ₂
@@ -743,17 +756,13 @@ end
 function _floquetcoll_from_reduced_problem(M, Ntst, N, nev)
     # in theory, it should be multiplied by (-1)ᴺᵗˢᵗ
     factor = iseven(Ntst) ? 1 : -1
-
     # floquet multipliers
     vals = LA.eigvals(M)
-
-    nev = min(N, nev)
     logvals = @. log(Complex(factor * vals))
+    nev = min(N, nev)
     I = sortperm(logvals, by = real, rev = true)[1:nev]
-
     # floquet exponents
     σ = logvals[I]
-
     # give indications on the precision on the Floquet coefficients
     _display_floquet_cv_info(σ)
     return σ, nothing, true, 1
@@ -762,7 +771,7 @@ end
 function _display_floquet_cv_info(σ)
     vp0 = minimum(abs, σ)
     if vp0 > 1e-9
-        @debug "The precision on the Floquet multipliers is $vp0.\n It may be not enough to allow for precise bifurcation detection.\n Either decrease `tol_stability` in the option ContinuationPar or use a different method than `FloquetColl` for computing Floquet coefficients."
+        @debug "The precision on the Floquet multipliers is $vp0.\n It may be not enough to allow for precise bifurcation detection.\n Either increase `tol_stability` in the option ContinuationPar or use a different method than `FloquetColl` for computing Floquet coefficients."
     end
 end
 

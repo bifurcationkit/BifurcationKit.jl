@@ -9,10 +9,8 @@ struct PrecPartialSchur{Ts, Tu, Tsm1, Teigen}
 end
 
 function LinearAlgebra.ldiv!(out, Pl::PrecPartialSchur, rhs::AbstractArray)
-    ########################################################
     # U * Sm1 * Ut + (I - U Ut)
     # U(Sm1 - I)Ut + I
-    ########################################################
     # y = (Pl.U * Pl.Sm1 * transpose(Pl.U) .+ (I - Pl.U * transpose(Pl.U))) * rhs
     y = transpose(Pl.U) * rhs
     y .= Pl.Sm1 * y .- y
@@ -20,10 +18,8 @@ function LinearAlgebra.ldiv!(out, Pl::PrecPartialSchur, rhs::AbstractArray)
 end
 
 function LinearAlgebra.ldiv!(Pl::PrecPartialSchur, rhs::AbstractArray)
-    ########################################################
     # U * Sm1 * Ut + (I - U Ut)
     # U(Sm1 - I)Ut + I
-    ########################################################
     # y = (Pl.U * Pl.Sm1 * transpose(Pl.U) .+ (I - Pl.U * transpose(Pl.U))) * rhs
     y = transpose(Pl.U) * rhs
     y .= Pl.Sm1 * y .- y
@@ -62,5 +58,6 @@ function PrecPartialSchurArnoldiMethod(J, N, nev, which = ArnoldiMethod.LM(); to
     end
     return PrecPartialSchur(decomp.R, decomp.Q, inv(decomp.R), decomp.eigenvalues)
 end
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 PrecPartialSchurArnoldiMethod(J::AbstractArray, nev, which = LM(); tol = 1e-9, kwargs...) = PrecPartialSchurArnoldiMethod(J, size(J)[1], nev, which ; tol, kwargs...)

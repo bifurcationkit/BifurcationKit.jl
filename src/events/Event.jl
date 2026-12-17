@@ -13,7 +13,7 @@ finalise_event!(event_point, ::AbstractEvent, it, state, success) = event_point
 default_finalise_event!(event_point, it, state, success) = event_point
 
 # whether the event requires computing eigen-elements
-@inline compute_eigen_elements(::AbstractEvent) = false
+@inline compute_eigenelements(::AbstractEvent) = false
 
 length(::AbstractEvent) = throw("length not implemented")
 
@@ -75,14 +75,14 @@ A continuous call back returns a **tuple/scalar** value and we seek its zeros.
 # Internal fields
 $(TYPEDFIELDS)
 """
-struct ContinuousEvent{Tcb, Tl, T, Tf, Td} <: AbstractContinuousEvent
-    "number of events, i.e. the length of the result returned by the callback function"
+struct ContinuousEvent{Tcb, Tl <: Union{Nothing, Tuple{Vararg{String}}}, T, Tf, Td} <: AbstractContinuousEvent
+    "Number of events, i.e. the length of the result returned by the callback function."
     nb::Int64
 
     ", ` (iter, state) -> NTuple{nb, T}` callback function which, at each continuation state, returns a tuple. For example, to detect crossing at 1.0 and at -2.0, you can pass `(iter, state) -> (getp(state)+2, getx(state)[1]-1)),`. Note that the type `T` should match the one of the parameter specified by the `::Lens` in `continuation`."
     condition::Tcb
 
-    "whether the event requires to compute eigen elements"
+    "whether the event requires to compute eigen elements."
     computeEigenElements::Bool
 
     "Labels used to display information. For example `labels[1]` is used to qualify an event of the type `(0, 1.3213, 3.434)`. You can use `labels = (\"hopf\",)` or `labels = (\"hopf\", \"fold\")`. You must have `labels::Union{Nothing, NTuple{N, String}}`."
@@ -91,10 +91,10 @@ struct ContinuousEvent{Tcb, Tl, T, Tf, Td} <: AbstractContinuousEvent
     "Tolerance on event value to declare it as true event."
     tol::T
 
-    "Finaliser function"
+    "Finaliser function."
     finaliser::Tf
 
-    "Place to store some personal data"
+    "Place to store some personal data."
     data::Td
 
     function ContinuousEvent(nb::Int,
@@ -104,19 +104,19 @@ struct ContinuousEvent{Tcb, Tl, T, Tf, Td} <: AbstractContinuousEvent
                             tol::T = 0; 
                             finaliser::TF = default_finalise_event!, 
                             data::Td = nothing) where {T,TF,Td}
-        @assert nb > 0 "You need to return at least one callback"
+        if !(nb > 0)
+            error("You need to return at least one callback")
+        end
         condition = convert_to_tuple_eve ∘ fct
         new{typeof(condition), typeof(labels), T, TF, Td}(nb, condition, cev, labels, tol, finaliser, data)
     end
 end
 
-function ContinuousEvent(nb::Int, fct, labels = nothing; k...)
-    ContinuousEvent(nb, fct, false, labels; k...)
-end
+ContinuousEvent(nb::Int, fct, labels = nothing; k...) = ContinuousEvent(nb, fct, false, labels; k...)
 
 @inline compute_eigenelements(eve::ContinuousEvent) = eve.computeEigenElements
 @inline length(eve::ContinuousEvent) = eve.nb
-@inline has_custom_labels(eve::ContinuousEvent{Tcb, Tl}) where {Tcb, Tl} = ~(Tl == Nothing)
+@inline has_custom_labels(::ContinuousEvent{Tcb, Tl}) where {Tcb, Tl} = ~(Tl == Nothing)
 finalise_event!(event_point, eve::ContinuousEvent, it, state, success) = eve.finaliser(event_point, it, state, success)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
@@ -128,7 +128,7 @@ A discrete call back returns a discrete value and we seek when it changes.
 # Internal fields
 $(TYPEDFIELDS)
 """
-struct DiscreteEvent{Tcb, Tl, Tf, Td} <: AbstractDiscreteEvent
+struct DiscreteEvent{Tcb, Tl <: Union{Nothing, Tuple{Vararg{String}}}, Tf, Td} <: AbstractDiscreteEvent
     "number of events, ie the length of the result returned by the callback function"
     nb::Int64
 
@@ -153,19 +153,19 @@ struct DiscreteEvent{Tcb, Tl, Tf, Td} <: AbstractDiscreteEvent
                             labels = nothing; 
                             finaliser::TF = default_finalise_event!, 
                             data::Td = nothing) where {TF, Td}
-        @assert nb > 0 "You need to return at least one callback"
+        if !(nb > 0)
+            error("You need to return at least one callback")
+        end
         condition = convert_to_tuple_eve ∘ fct
         new{typeof(condition), typeof(labels), TF, Td}(nb, condition, cev, labels, finaliser, data)
     end
 end
 
-function DiscreteEvent(nb::Int, fct, labels = nothing; k...)
-    DiscreteEvent(nb, fct, false, labels; k...)
-end
+DiscreteEvent(nb::Int, fct, labels = nothing; k...) = DiscreteEvent(nb, fct, false, labels; k...)
 
 @inline compute_eigenelements(eve::DiscreteEvent) = eve.computeEigenElements
 @inline length(eve::DiscreteEvent) = eve.nb
-@inline has_custom_labels(eve::DiscreteEvent{Tcb, Tl}) where {Tcb, Tl} = ~(Tl == Nothing)
+@inline has_custom_labels(::DiscreteEvent{Tcb, Tl}) where {Tcb, Tl} = ~(Tl == Nothing)
 finalise_event!(event_point, eve::DiscreteEvent, it, state, success) = eve.finaliser(event_point, it, state, success)
 
 function labels(eve::Union{ContinuousEvent{Tcb, Nothing}, DiscreteEvent{Tcb, Nothing}}, ind) where Tcb
@@ -197,7 +197,6 @@ $(TYPEDFIELDS)
 struct PairOfEvents{Tc <: AbstractContinuousEvent, Td <: AbstractDiscreteEvent}  <: AbstractEvent
     "Continuous event"
     eventC::Tc
-
     "Discrete event"
     eventD::Td
 end
@@ -238,7 +237,7 @@ is constructed by passing to the constructor `ContinuousEvent`, `DiscreteEvent` 
 
 # Example
 
-     BifurcationKit.SetOfEvents(BK.FoldDetectCB, BK.BifDetectCB)
+     BifurcationKit.SetOfEvents(BK.FoldDetectEvent, BK.BifDetectEvent)
 
 You can pass as many events as you like.
 
@@ -248,7 +247,6 @@ $(TYPEDFIELDS)
 struct SetOfEvents{Tc <: Tuple, Td <: Tuple}  <: AbstractEvent
     "Continuous event"
     eventC::Tc
-
     "Discrete event"
     eventD::Td
 end
@@ -266,11 +264,11 @@ SetOfEvents(events::Union{AbstractEvent, Nothing}...) = SetOfEvents(split_events
 Split comma separated callbacks into sets of continuous and discrete callbacks. Inspired by DiffEqBase.
 """
 @inline split_events(cs, ds) = cs, ds
-@inline split_events(cs, ds, c::Nothing, args...) = split_events(cs, ds, args...)
+@inline split_events(cs, ds, ::Nothing, args...) = split_events(cs, ds, args...)
 @inline split_events(cs, ds, c::AbstractContinuousEvent, args...) = split_events((cs..., c), ds, args...)
 @inline split_events(cs, ds, d::AbstractDiscreteEvent, args...) = split_events(cs, (ds..., d), args...)
 @inline function split_events(cs, ds, d::SetOfEvents, args...)
-  split_events((cs...,d.eventC...), (ds..., d.eventD...), args...)
+  split_events((cs..., d.eventC...), (ds..., d.eventD...), args...)
 end
 
 @inline compute_eigenelements(eve::SetOfEvents) = mapreduce(compute_eigenelements, |, eve.eventC) || mapreduce(compute_eigenelements, |, eve.eventD)

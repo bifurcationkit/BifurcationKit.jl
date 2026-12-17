@@ -38,7 +38,7 @@ function locate_fold!(contres::ContResult, iter::ContIterable, state::ContState)
     lazy_params = StructArrays.LazyRows(branch)
 
     # Fold point detection based on continuation parameter monotony
-    if iter.contparams.detect_fold &&
+    if getcontparams(iter).detect_fold &&
                 length(branch) > 2 &&
                 detect_fold(lazy_params[n_br-2].param, lazy_params[n_br-1].param, lazy_params[n_br].param)
         if iter.verbosity > 0
@@ -51,14 +51,14 @@ function locate_fold!(contres::ContResult, iter::ContIterable, state::ContState)
             param = getp(state),
             norm = iter.normC(getx(state)),
             printsol = NamedTuple{keys(branch[end-1])[begin:npar]}(values(branch[end-1])[begin:npar]),
-            x = save_solution(iter.prob, _copy(getx(state)), setparam(iter.prob, getp(state))),
+            x = save_solution(getprob(iter), _copy(getx(state)), getparams(iter, state)),
             τ = _copy(state.τ),
             ind_ev = 0,
             # it means the fold occurs between step - 2 and step:
             step = length(branch) - 1,
             status = :guess,
             δ = (0, 0),
-            precision = -1.,
+            precision = -one(getp(state)),
             interval = (lazy_params[n_br-1].param, lazy_params[n_br-1].param)))
         return true
     else
@@ -151,7 +151,7 @@ function _get_bifurcation_type(it::ContIterable,
 end
 
 # this allows for dispatch on eigensolver type
-get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}) where T = get_bifurcation_type(it, state, status, interval, it.contparams.newton_options.eigsolver)
+get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}) where T = get_bifurcation_type(it, state, status, interval, geteigensolver(it))
 
 """
 Function to locate precisely bifurcation points using a bisection algorithm. We make sure that at the end of the algorithm, the state is just after the bifurcation point (in the s coordinate).
@@ -167,7 +167,7 @@ function locate_bifurcation!(iter::ContIterable, _state::ContState, verbose::Boo
     n2, n1 = _state.n_unstable
     if n1 == -1 || n2 == -1 return :none, (zero(𝒯), zero(𝒯)) end
 
-    contParams = iter.contparams
+    contParams = getcontparams(iter)
     
     if abs(_state.ds) < contParams.dsmin; return :none, (zero(𝒯), zero(𝒯)); end
     verbose && println("├─── [Bisection] initial ds = ", _state.ds)

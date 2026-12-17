@@ -272,17 +272,23 @@ $(TYPEDSIGNATURES)
                           cop_cache::COPCACHE{dim};
                           _DEBUG::Val{debug} = Val(false),
                           _USELU::Val{uselu} = Val(false)) where {dim, debug, uselu}
-    @assert size(J, 1) == size(J, 2) == length(rhs0) "The right hand side does not have the right dimension or the jacobian is not square.\nsize(J) = $(size(J)) and \nlength(rhs0) = $(length(rhs0))\n"
+    if !(size(J, 1) == size(J, 2) == length(rhs0))
+        error("The right hand side does not have the right dimension or the jacobian is not square.\nsize(J) = $(size(J)) and \nlength(rhs0) = $(length(rhs0))\n")
+    end
     N, m, Ntst = _cop_dims(d_po)
     nbcoll = N * m
     Npo = length(d_po)
     nⱼ = size(J, 1)
     δn = nⱼ - Npo
     @assert δn >= 0
-    @assert δn == dim "δn = $δn and dim = $dim should be equal!\nPass a proper COPCACHE."
+    if !(δn == dim)
+        error("δn = $δn and dim = $dim should be equal!\nPass a proper COPCACHE.")
+    end
 
     Jext = cop_cache.Jext
-    @assert size(Jext, 1) == size(Jext, 2) == (Ntst+1)*N+1+δn "Error with matrix of external variables. Please report this issue on the website of BifurcationKit.\nδn = $δn\nsize(Jext) = $(size(Jext))\n(Ntst+1)*N+1+δn = $((Ntst+1)*N+1+δn)\n\n"
+    if !(size(Jext, 1) == size(Jext, 2) == (Ntst+1)*N+1+δn)
+        error("Error with matrix of external variables. Please report this issue on the website of BifurcationKit.\nδn = $δn\nsize(Jext) = $(size(Jext))\n(Ntst+1)*N+1+δn = $((Ntst+1)*N+1+δn)\n\n")
+    end
     𝒯 = eltype(BVP.get_mesh_cache(d_po))
     Iₙ = BVP.get_coll_cache(d_po).In
 
@@ -292,7 +298,7 @@ $(TYPEDSIGNATURES)
     if debug === true
         P = Matrix{𝒯}(LinearAlgebra.I(nⱼ))
         Jtmp = zeros(𝒯, nbcoll + δn + 1, nbcoll)
-        Fₚ = lu(P); Jcop = Fₚ \ J; rhs = Fₚ \ rhs0
+        Fₚ = LA.lu(P); Jcop = Fₚ \ J; rhs = Fₚ \ rhs0
     end
 
     rhs_ext = build_external_system!(Jext, Jcop, rhs, cop_cache.rhs_ext, Iₙ, Ntst, nbcoll, Npo, δn, N, m)

@@ -3,7 +3,8 @@ $(SIGNATURES)
 
 Plot the branch of solutions during the continuation. It is called internally.
 """
-function plot_branch_cont(contres::ContResult, 
+function plot_branch_cont(::Union{BK_NoPlot, BK_Plots},
+                          contres::ContResult, 
                           state, 
                           iter, 
                           plotuserfunction)
@@ -44,7 +45,7 @@ function plot_branch_cont(contres::ContResult,
                 subplot = 2) |> display
 end
 ####################################################################################################
-plotAllDCBranch(branches) = display(plot(branches..., label = ""))
+plotAllDCBranch(::Union{BK_Plots, BK_NoPlot}, branches) = display(plot(branches..., label = ""))
 
 """
 $(SIGNATURES)

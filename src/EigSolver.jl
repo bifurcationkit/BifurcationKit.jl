@@ -22,6 +22,7 @@ end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @inline __to_array_for_eig(x) = Array(x)
 @inline __to_array_for_eig(x::Array) = x
+@inline __to_array_for_eig(x::ShiftedOperator) = __to_array_for_eig(getmatrix(x))
 """
 $(TYPEDEF)
 
@@ -189,7 +190,7 @@ struct EigArnoldiMethod{T, Tby, Tw, Tkw, vectype} <: AbstractIterativeEigenSolve
     "How do we sort the computed eigenvalues, defaults to real."
     by::Tby
 
-    "Key words arguments passed to EigArpack."
+    "Keyword arguments passed to `ArnoldiMethod.partialschur`."
     kwargs::Tkw
 
     "Example of vector used for Krylov iterations."
@@ -257,9 +258,9 @@ geteigenvector(eigsolve::ShiftInvert, vecs, n::Union{Int, AbstractVector{Int64}}
 function (eig_si::ShiftInvert)(J, nev; kwargs...)
     # (a₀ * I + a₁ * J) * x = rhs
     function Jmap(rhs)
-        eig_si.ls(J, rhs; a₀ = -eig_si.sigma , a₁ = 1)[1]
+        eig_si.ls(ShiftedOperator(;J, a₀ = -eig_si.sigma , a₁ = VI.One()), rhs)[1]
     end
-    vals, vecs, cv, n = @time "SI-ev" eig_si.eig(Jmap, nev; kwargs...)
+    vals, vecs, cv, n = eig_si.eig(Jmap, nev; kwargs...)
     rescaled_vals = 1 ./vals .+ eig_si.sigma
     λ, ϕ = __sort_spectrum(eig_si.eig, rescaled_vals, vecs)
     return λ, ϕ, cv, n

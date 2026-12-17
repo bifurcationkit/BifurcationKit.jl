@@ -18,6 +18,9 @@ module PlotsExt
                            filter_bifurcations,
                            get_color,
                            AbstractResult,
+                           Branch,
+                           getbranches,
+                           _branches_iter,
                            get_plot_backend,
                            set_plot_backend!,
                            BK_NoPlot, BK_Plots,
@@ -26,9 +29,9 @@ module PlotsExt
                            BVPSolution,
                            hasbranch,
                            AbstractTwoParamCont,
-                            NSCont,
-                            HopfCont,
-                            is_supercritical
+                           NSCont, PDCont, PDPeriodicOrbitCont, NSPeriodicOrbitCont,
+                           HopfCont,
+                           is_supercritical
 
     include("RecipesPlots.jl")
     include("plot.jl")

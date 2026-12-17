@@ -25,10 +25,9 @@ function (𝐅::FoldMinimallyAugmentedFormulation)(x, p::𝒯, params) where �
     # In the notations of Govaerts 2000, a = w, b = v
     # Thus, b should be a null vector of J
     #       a should be a null vector of J'
-    # we solve Jv + a σ1 = 0 with <b, v> = 1
+    # we solve J⋅v + a σ1 = 0 with <b, v> = 1
     # the solution is v = -σ1 J\a with σ1 = -1/<b, J^{-1}a>
-    a = 𝐅.a
-    b = 𝐅.b
+    (;a, b) = 𝐅
     # update parameter
     par = set(params, getlens(𝐅), p)
     J = jacobian(𝐅.prob_vf, x, par)
@@ -40,7 +39,7 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Compute the solution of 
+Compute the solution (v, σ) of 
 
 ```
 ┌              ┐┌  ┐   ┌   ┐
@@ -49,23 +48,23 @@ Compute the solution of
 └              ┘└  ┘   └   ┘
 ```
 
-and the same for the adjoint system.
+and the same for the adjoint system with solution (w, τ).
 """
-function _compute_bordered_vectors(𝐅::FoldMinimallyAugmentedFormulation, J_at_xp, JAd_at_xp)
-    a = 𝐅.a
-    b = 𝐅.b
-    𝒯 = eltype(𝐅)
+function _compute_bordered_vectors(𝐅::FoldMinimallyAugmentedFormulation, J, J★)
+    (; v, w, itv, itw) = __compute_bordered_vectors_fold(𝐅.linbdsolver, 𝐅.linbdsolverAdjoint, J, J★, 𝐅.a, 𝐅.b, 𝐅.zero, eltype(𝐅))
+    return (; v, w, itv, itw, JAd_at_xp = J★)
+end
 
+function __compute_bordered_vectors_fold(bd_linear_solver, bd_linear_solver_for_adjoint, J, J★, a, b, _zero_vector, 𝒯)
     # we solve Jv + a σ1 = 0 with <b, v> = 1
     # the solution is v = -σ1 J\a with σ1 = -1/<b, J\a>
-    v, _, cv, itv = 𝐅.linbdsolver(J_at_xp, a, b, zero(𝒯), 𝐅.zero, one(𝒯))
-    ~cv && @debug "Bordered linear solver for J did not converge. it = $(itv)"
-
+    v, _, cv, itv = bd_linear_solver(J, a, b, zero(𝒯), _zero_vector, one(𝒯))
+    ~cv && @debug "Bordered linear solver for J did not converge."
     # we solve J'w + b σ2 = 0 with <a, w> = 1
     # the solution is w = -σ2 J'\b with σ2 = -1/<a, J'\b>
-    w, _, cv, itw = 𝐅.linbdsolverAdjoint(JAd_at_xp, b, a, zero(𝒯), 𝐅.zero, one(𝒯))
+    w, _, cv, itw = bd_linear_solver_for_adjoint(J★, b, a, zero(𝒯), _zero_vector, one(𝒯))
     ~cv && @debug "Bordered linear solver for J' did not converge."
-    return (; v, w, itv, itw, JAd_at_xp)
+    return (; v, w, itv, itw)
 end
 
 function _get_bordered_terms(𝐅::FoldMinimallyAugmentedFormulation, x, p::𝒯, par) where 𝒯
@@ -75,35 +74,35 @@ function _get_bordered_terms(𝐅::FoldMinimallyAugmentedFormulation, x, p::𝒯
 
     # The jacobian is used at least 3 times below. This avoids doing 3 times the 
     # (possibly) costly building of J(x, p)
-    J_at_xp = jacobian(𝐅.prob_vf, x, par0)
-    # Avoid computing J_at_xp twice in case 𝐅.Jadjoint is not provided
-    if is_symmetric(𝐅.prob_vf)
-        JAd_at_xp = J_at_xp
-    else
-        JAd_at_xp = has_adjoint(𝐅) ? jacobian_adjoint(𝐅.prob_vf, x, par0) : transpose(J_at_xp)
-    end
+    J = jacobian(𝐅.prob_vf, x, par0)
+    # Avoid computing J twice in case 𝐅.Jadjoint is not provided
+    J★ = if is_symmetric(𝐅.prob_vf)
+            J
+        else
+            has_adjoint(𝐅) ? jacobian_adjoint(𝐅.prob_vf, x, par0) : transpose(J)
+        end
 
-    (;v, w, itv, itw, JAd_at_xp) = _compute_bordered_vectors(𝐅, J_at_xp, JAd_at_xp)
+    (;v, w, itv, itw, JAd_at_xp) = _compute_bordered_vectors(𝐅, J, J★)
 
     δ = getdelta(𝐅.prob_vf)
     ϵₚ = ϵₓ = ϵⱼ = 𝒯(δ)
     ################### computation of σx σp ####################
     dₚF = minus(residual(𝐅.prob_vf, x, set(par, lens, p + ϵₚ)),
-                residual(𝐅.prob_vf, x, set(par, lens, p - ϵₚ)))
+                residual(𝐅.prob_vf, x, set(par, lens, p - ϵₚ))) #TODO: use R01
     VI.scale!(dₚF, 𝒯(1 / (2ϵₚ)))
-    dJvdp = minus(apply(jacobian(𝐅.prob_vf, x, set(par, lens, p + ϵⱼ)), v),
-                  apply(jacobian(𝐅.prob_vf, x, set(par, lens, p - ϵⱼ)), v));
-    VI.scale!(dJvdp, 𝒯(1/(2ϵⱼ)))
-    σₚ = -VI.inner(w, dJvdp)
 
-    return (;J_at_xp, JAd_at_xp, dₚF, σₚ, δ, ϵₓ, v, w, par0, dJvdp, itv, itw)
+    ∂Jv∂p = minus(apply(jacobian(𝐅.prob_vf, x, set(par, lens, p + ϵⱼ)), v),
+                  apply(jacobian(𝐅.prob_vf, x, set(par, lens, p - ϵⱼ)), v)); #TODO: use R11
+    VI.scale!(∂Jv∂p, 𝒯(1/(2ϵⱼ)))
+    σₚ = -VI.inner(w, ∂Jv∂p)
+
+    return (;J_at_xp = J, JAd_at_xp, dₚF, σₚ, δ, ϵₓ, v, w, par0, dJvdp = ∂Jv∂p, itv, itw)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function jacobian(pdpb::FoldMAProblem{Tprob, MinAugMatrixBased}, X::AbstractVector, par) where {Tprob}
     𝐅 = get_formulation(pdpb)
     x = @view X[begin:end-1]
     p = X[end]
-
     (;J_at_xp, JAd_at_xp, dₚF, σₚ, ϵₓ, v, w, par0) = _get_bordered_terms(𝐅, x, p, par)
 
     u1 = apply_jacobian(𝐅.prob_vf, x + ϵₓ * v, par0, w, true) # jacobian adjoint
@@ -165,11 +164,11 @@ function foldMALinearSolver(x, p::𝒯, 𝐅::FoldMinimallyAugmentedFormulation,
     return dX, dσ, true, sum(it) + sum(itv) + sum(itw)
 end
 
-function (foldl::FoldLinearSolverMinAug)(Jfold, du::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
+function (foldl::FoldLinearSolverMinAug)(Jfold::MAJacobian, du::BorderedArray{vectype, 𝒯}; kwargs...) where {vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = foldMALinearSolver((Jfold.x).u,
                  (Jfold.x).p,
-                 Jfold.pbma,
+                 Jfold.prob,
                  Jfold.params,
                  du.u, du.p)
     return BorderedArray{vectype, 𝒯}(out[1], out[2]), out[3], out[4]
@@ -183,22 +182,23 @@ jacobian_adjoint(pb::FoldMAProblem, args...) = jacobian_adjoint(get_formulation(
 $(TYPEDSIGNATURES)
 
 This function turns an initial guess for a Fold point into a solution to the Fold problem based on a Minimally Augmented formulation. The arguments are as follows
-- `prob::AbstractBifurcationFunction`
-- `foldpointguess` initial guess (x_0, p_0) for the Fold point. It should be a `BorderedArray` as returned by the function `foldpoint`
+- `prob::AbstractBifurcationProblem`
+- `foldpointguess` initial guess (x_0, p_0) for the Fold point. It should be a `BorderedArray` as returned by the function `fold_point`
 - `par` parameters used for the vector field
-- `eigenvec` guess for the right null vector
-- `eigenvec_ad` guess for the left null vector
+- `ζ` guess for the right null vector
+- `ζ★` guess for the left null vector
 - `options::NewtonPar` options for the Newton-Krylov algorithm, see [`NewtonPar`](@ref).
 
 # Optional arguments:
 - `normN = norm`
 - `bdlinsolver` bordered linear solver for the constraint equation
+- `jacobian_ma = AutoDiff()` how the jacobian of the Fold functional is computed and inverted, see [Fold / Hopf Continuation](@ref)
 - `kwargs` keywords arguments to be passed to the regular Newton-Krylov solver
 
 # Simplified call
 Simplified call to refine an initial guess for a Fold point. More precisely, the call is as follows
 
-    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = br.contparams.newton_options, kwargs...)
+    newton_fold(br::AbstractBranchResult, ind_fold::Int; options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -210,74 +210,72 @@ The parameters / options are as usual except that you have to pass the branch `b
 """
 function newton_fold(prob::AbstractBifurcationProblem,
                 foldpointguess, par,
-                eigenvec, eigenvec_ad,
+                ζ, ζ★,
                 options::NewtonPar;
                 normN = norm,
                 bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                 usehessian = true,
+                jacobian_ma = AutoDiff(),
                 kwargs...)
 
     𝐅 = FoldMinimallyAugmentedFormulation(
         re_make(prob; params = par),
-        _copy(eigenvec),
-        _copy(eigenvec_ad),
+        _copy(ζ★), # this is pb.a ≈ left null vector of J'
+        _copy(ζ),  # this is pb.b ≈ right null vector of J
         options.linsolver,
         # do not change linear solver if the user provides it
         @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
         usehessian)
 
-    prob_ma = FoldMAProblem(𝐅, nothing, foldpointguess, nothing, prob.plotSolution, prob.recordFromSolution)
-
-    # options for the Newton Solver
-    opt_fold = @set options.linsolver = FoldLinearSolverMinAug()
+    prob_ma, opt_fold = _build_ma_problem(FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, nothing, plot_solution(prob), record_from_solution(prob), options, FoldLinearSolverMinAug())
     return solve(prob_ma, Newton(), opt_fold; normN, kwargs...)
+end
+
+# this version extracts the border vectors
+function newton_fold(prob,
+                foldpointguess::BorderedArray,
+                par,
+                options::NewtonPar;
+                nev = 10,
+                start_with_eigen = false,
+                bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
+                bdlinsolver_adjoint = bdlinsolver,
+                a = nothing,
+                b = nothing,
+                ζ = nothing,
+                normN = norm,
+                kwargs...)
+    x₀ = foldpointguess.u
+    if start_with_eigen
+        VI.scale!!(ζ,  1/ normN(ζ))
+        𝒯 = real(VI.scalartype(x₀))
+
+        # jacobian at the bifurcation point
+        L = jacobian(prob, x₀, par)
+
+        # computation of the adjoint zero eigenvector
+        L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, x₀, par)
+        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, zero(𝒯), geteigensolver(options); nev)
+        ζ★ = real.(ζ★)
+        ζ★ ./= real(VI.inner(ζ, ζ★)) # it can be useful to enforce real(), like for DDE
+    else
+        (; ζ, ζad) = _init_fold_vectors_minaug(prob, x₀, par, bdlinsolver, bdlinsolver_adjoint, a, b, normN)
+        ζ★ = ζad
+    end
+    return newton_fold(prob, foldpointguess, par, ζ, ζ★, options; normN, bdlinsolver, kwargs...)
 end
 
 function newton_fold(br::AbstractBranchResult, ind_fold::Int;
                 prob = getprob(br),
-                normN = norm,
-                options = br.contparams.newton_options,
-                nev = br.contparams.nev,
-                start_with_eigen = false,
-                bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
-                kwargs...)
+                options = get_newton_options(br),
+                kw...)
     foldpointguess = fold_point(br, ind_fold)
     bifpt = br.specialpoint[ind_fold]
-    eigenvec = bifpt.τ.u; VI.scale!(eigenvec, 1 / normN(eigenvec))
-    eigenvec_ad = _copy(eigenvec)
-
-    if start_with_eigen
-        λ = zero(_getvectoreltype(br))
-        p = bifpt.param
-        parbif = setparam(br, p)
-
-        # jacobian at bifurcation point
-        L = jacobian(prob, bifpt.x, parbif)
-
-        # computation of zero eigenvector
-        ζstar, = get_adjoint_basis(L, λ, br.contparams.newton_options.eigsolver; nev, verbose = false)
-        eigenvec .= real.(ζstar)
-
-        # computation of adjoint eigenvector
-        _Jt = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
-        ζstar, = get_adjoint_basis(_Jt, λ, br.contparams.newton_options.eigsolver; nev, verbose = false)
-        eigenvec_ad .= real.(ζstar)
-        VI.scale!(eigenvec_ad, 1 / normN(eigenvec_ad))
-    end
-
-    # solve the Fold equations
-    return newton_fold(prob,
-                        foldpointguess,
-                        getparams(br),
-                        eigenvec,
-                        eigenvec_ad,
-                        options; 
-                        normN = normN,
-                        bdlinsolver = bdlinsolver,
-                        kwargs...)
+    ζ = bifpt.τ.u
+    return newton_fold(prob, foldpointguess, getparams(br), options; nev = getcontparams(br).nev, ζ, kw...)
 end
 
-function update!(probma::FoldMAProblem, iter, state)
+function update!(probma::FoldMAProblem, iter, state::ContState)
     # this function is used as an update of 𝐅
     # it is called to update the Minimally Augmented problem
     # by updating the vectors a, b
@@ -285,7 +283,6 @@ function update!(probma::FoldMAProblem, iter, state)
     # if not, we do not update the problem with bad information!
     # if we are in a bisection, we still update the MA problem, this does not work well otherwise
     𝐅 = get_formulation(probma)
-    𝒯 = eltype(𝐅)
     step = state.step
     if (~mod_counter(step, 𝐅.update_minaug_every_step) || converged(state) == false) || in_bisection(state)
         return update!(𝐅, iter, state)
@@ -296,16 +293,16 @@ function update!(probma::FoldMAProblem, iter, state)
     zu = getx(state)
     x = getvec(zu, 𝐅) # fold point
     newpar = getparams(iter, state)
-    J_at_xp = jacobian(𝐅.prob_vf, x, newpar)
+    J = jacobian(𝐅.prob_vf, x, newpar)
 
     # compute new a, close to left null vector
-    if is_symmetric(𝐅)
-        JAd_at_xp = J_at_xp
-    else
-        JAd_at_xp = has_adjoint(𝐅) ? jacobian_adjoint(𝐅.prob_vf, x, newpar) : transpose(J_at_xp)
-    end
+    J★ = if is_symmetric(𝐅)
+            J
+        else
+            has_adjoint(𝐅) ? jacobian_adjoint(𝐅.prob_vf, x, newpar) : transpose(J)
+        end
 
-    bd_vec = _compute_bordered_vectors(𝐅, J_at_xp, JAd_at_xp)
+    bd_vec = _compute_bordered_vectors(𝐅, J, J★)
     _copyto!(𝐅.a, bd_vec.w); VI.scale!(𝐅.a, 1 / 𝐅.norm(bd_vec.w))
     # do not normalize with dot(newb, 𝐅.a), it prevents from BT detection
     _copyto!(𝐅.b, bd_vec.v); VI.scale!(𝐅.b, 1 / 𝐅.norm(bd_vec.v))
@@ -334,8 +331,8 @@ end
 $(TYPEDSIGNATURES)
 
 Codim 2 continuation of Fold points. This function turns an initial guess for a Fold point into a curve of Fold points based on a Minimally Augmented formulation. The arguments are as follows
-- `prob::AbstractBifurcationFunction`
-- `foldpointguess` initial guess `(x_0, p1_0)` for the Fold point. It should be a `BorderedArray` as returned by the function `foldpoint`
+- `prob::AbstractBifurcationProblem`
+- `foldpointguess` initial guess `(x_0, p1_0)` for the Fold point. It should be a `BorderedArray` as returned by the function `fold_point`
 - `par` set of parameters
 - `lens1` parameter axis for parameter 1
 - `lens2` parameter axis for parameter 2
@@ -392,7 +389,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     end
 
     # options for the Newton solver inherited from the ones provided by the user
-    options_newton = options_cont.newton_options
+    options_newton = get_newton_options(options_cont)
 
     𝐅 = FoldMinimallyAugmentedFormulation(
             re_make(prob; params = par),
@@ -400,7 +397,7 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
             _copy(eigenvec),    # carefull b = right null vector
             options_newton.linsolver,
             # do not change linear solver if user provides it
-            @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options_newton.linsolver : bdlinsolver.solver);
+            bdlinsolver;
             linbdsolve_adjoint = bdlinsolver_adjoint,
             usehessian,
             _norm = normC,
@@ -409,49 +406,40 @@ function continuation_fold(prob, alg::AbstractContinuationAlgorithm,
     # jacobians for the Fold problem
     # TODO change the name RecordForFold
     record_fold = RecordForFold(record_from_solution, BifurcationKit.record_from_solution(prob))
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        foldpointguess = vcat(foldpointguess.u, foldpointguess.p)
-        prob_fold = FoldMAProblem(𝐅, jacobian_ma, foldpointguess, lens2, prob.plotSolution, record_fold)
-        opt_fold_cont = deepcopy(options_cont)
-    else
-        prob_fold = FoldMAProblem(𝐅, nothing, foldpointguess, lens2, prob.plotSolution, record_fold)
-        opt_fold_cont = @set options_cont.newton_options.linsolver = FoldLinearSolverMinAug()
-    end
+    prob_fold, opt_fold_cont = _build_ma_problem(FoldMAProblem, 𝐅, jacobian_ma, foldpointguess, lens2, plot_solution(prob), record_fold, options_cont, FoldLinearSolverMinAug())
 
     # variables to save call back
     𝐅.BT = one(𝒯)
     𝐅.CP = one(𝒯)
     𝐅.ZH = 1
 
-    # eigen solver
-    eigsolver = FoldEig(getsolver(opt_fold_cont.newton_options.eigsolver), prob_fold)
+    eigensolver = FoldEig(getsolver(geteigensolver(opt_fold_cont)), prob_fold)
 
-    # define event for detecting codim 2 bifurcations
-    # couple it with user passed events
+    # define event for detecting codim 2 bifurcations, couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_cusp, compute_eigen_elements, ("bt", "cusp"), 0)
-        event = PairOfEvents(event_bif, DiscreteEvent(1, test_zh, false, ("zh",)))
-    if isnothing(event_user) # TODO: TYPE UNSTABLE
+    event_bt = ContinuousEvent(2, test_continuous_event_from_fold, compute_eigen_elements, ("bt", "cusp"), 0)
+    event_codim2 = if isnothing(event_user) # TODO: TYPE UNSTABLE
+        PairOfEvents(event_bt, DiscreteEvent(1, test_discrete_event_from_fold, compute_eigen_elements, ("zh",)))
     else
-        event = SetOfEvents(event_bif, DiscreteEvent(1, test_zh, false, ("zh",)), event_user)
+        SetOfEvents(event_bt, DiscreteEvent(1, test_discrete_event_from_fold, compute_eigen_elements, ("zh",)), event_user)
     end
 
-    # TODO remove this hack
-    if prob isa AbstractWrapperPOFiniteDifferencesProblem
-        _plotsol = modify_po_plot(prob_fold, getparams(prob_fold), getlens(prob_fold); plot_solution = prob.plotSolution)
+    # TODO remove this hack par dispatch
+    if prob isa AbstractPeriodicOrbitProblem
+        _plotsol = modify_po_plot(prob_fold, getparams(prob_fold), getlens(prob_fold); plot_solution = plot_solution(prob))
         prob_fold = re_make(prob_fold, plot_solution = _plotsol)
     end
 
     # solve the Fold equations
     br = continuation(
         prob_fold, alg,
-        (@set opt_fold_cont.newton_options.eigsolver = eigsolver);
-        linear_algo = BorderingBLS(solver = opt_fold_cont.newton_options.linsolver, check_precision = false),
+        (@set opt_fold_cont.newton_options.eigsolver = eigensolver);
+        linear_algo = BorderingBLS(solver = get_newton_options(opt_fold_cont).linsolver, check_precision = false),
         kwargs...,
         kind,
         normC,
         finalise_solution = get(kwargs, :finalise_solution, finalise_default),
-        event
+        event = event_codim2,
         )
     @assert ~isnothing(br) "Empty branch!"
     return _correct_event_labels(br)
@@ -460,10 +448,10 @@ end
 function continuation_fold(prob,
                 br::AbstractBranchResult, ind_fold::Int,
                 lens2::AllOpticTypes,
-                options_cont::ContinuationPar = br.contparams ;
+                options_cont::ContinuationPar = getcontparams(br) ;
                 alg = getalg(br),
                 normC = norm,
-                nev = br.contparams.nev,
+                nev = getcontparams(br).nev,
                 start_with_eigen = false,
                 bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                 bdlinsolver_adjoint = bdlinsolver,
@@ -473,11 +461,10 @@ function continuation_fold(prob,
     foldpointguess = fold_point(br, ind_fold)
     bifpt = br.specialpoint[ind_fold]
 
-    # we put the problem back to the state it was
-    update!(prob, bifpt.x)
-
     p = bifpt.param
     parbif = setparam(br, p)
+    # we put the problem back to the state it was
+    restore_problem!(prob, bifpt.x, parbif)
 
     ζ = bifpt.τ.u; VI.scale!(ζ, 1 / normC(ζ))
 
@@ -487,7 +474,7 @@ function continuation_fold(prob,
 
         # computation of zero eigenvector
         if bifpt.ind_ev > 0 && haseigenvector(br)
-            ζ .= real.( geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
+            ζ .= real.( geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev))
             VI.scale!(ζ, 1/normC(ζ))
         else
             error("No index for the eigenvalue has been saved.\nPlease open an issue on the website of BifurcationKit.")
@@ -495,33 +482,12 @@ function continuation_fold(prob,
 
         # jacobian adjoint at bifurcation point
         L★ = has_adjoint(prob) ? jacobian_adjoint(prob, bifpt.x, parbif) : transpose(L)
-
         # computation of zero adjoint eigenvector
-        ζ★, λ★ = get_adjoint_basis(L★, 0, br.contparams.newton_options.eigsolver; nev = nev, verbose = options_cont.newton_options.verbose)
+        ζ★, λ★ = _get_target_eigenvector_from_eigensolver(L★, 0, geteigensolver(br); nev = nev, verbose = get_newton_options(options_cont).verbose)
         ζad = real.(ζ★)
         VI.scale!(ζad, 1 / real(VI.inner(ζ, ζ★))) # it can be useful to enforce real(), like for DDE
     else
-        # we use a minimally augmented formulation to set the initial vectors
-        a = isnothing(a) ? _randn(ζ) : a; VI.scale!(a, 1 / normC(a))
-        b = isnothing(b) ? _randn(ζ) : b; VI.scale!(b, 1 / normC(b))
-
-        𝒯 = typeof(p)
-        L = jacobian(prob, foldpointguess.u, parbif)
-        # TODO: use _compute_bordered_vectors !!!!
-        newb, _, cv, it = bdlinsolver(L, a, b, zero(𝒯), VI.zerovector(a), one(𝒯))
-        ~cv && @debug "Bordered linear solver for J did not converge."
-
-        @debug "RIGHT EIGENVECTORS" cv it norminf(residual(prob, bifpt.x, parbif)) norminf(apply(L, newb))
-
-        L★ = has_adjoint(prob) ? jacobian_adjoint(prob, bifpt.x, parbif) : transpose(L)
-        newa, _, cv, it = bdlinsolver_adjoint(L★, b, a, zero(𝒯), VI.zerovector(a), one(𝒯))
-        ~cv && @debug "Bordered linear solver for J' did not converge."
-
-        @debug "LEFT  EIGENVECTORS" cv it norminf(residual(prob, bifpt.x, parbif)) norminf(apply(L★, newa))
-
-        ζad = newa; VI.scale!(ζad, 1 / normC(ζad))
-        ζ   = newb; VI.scale!(ζ,   1 / normC(ζ))
-        VI.scale!(ζad, 1 / VI.inner(ζ, ζad))
+        (; ζ, ζad) = _init_fold_vectors_minaug(prob, bifpt.x, parbif, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
     end
 
     return continuation_fold(prob, alg,
@@ -535,20 +501,50 @@ function continuation_fold(prob,
             kwargs...)
 end
 
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+$(SIGNATURES)
+
+Compute the initial (right and left) eigenvectors `(ζ, ζad)` of the Fold bifurcation point using the minimally augmented formulation, i.e. by solving a bordered linear system.
+
+# Return
+A named tuple `(; ζ, ζad)` of the normalized right and left eigenvectors, with the normalization `⟨ζ, ζad⟩ = 1`.
+"""
+function _init_fold_vectors_minaug(prob, x₀, par₀, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
+    u0 = saved_solution(x₀)
+    # we use a minimally augmented formulation to set the initial vectors
+    a = isnothing(a) ? _randn(_copy(u0)) : a; VI.scale!(a, 1 / normC(a))
+    b = isnothing(b) ? _randn(_copy(u0)) : b; VI.scale!(b, 1 / normC(b))
+
+    𝒯 = VI.scalartype(u0)
+    L = jacobian(prob, u0, par₀)
+    L★ = has_adjoint(prob) ? jacobian_adjoint(prob, u0, par₀) : transpose(L)
+
+    (; v, w, itv, itw) = __compute_bordered_vectors_fold(bdlinsolver, bdlinsolver_adjoint, L, L★, a, b, VI.zerovector(a), 𝒯)
+
+    @debug "RIGHT EIGENVECTORS" (itv, itw) norminf(residual(prob, u0, par₀)) norminf(apply(L, v)) norminf(apply(L★, w))
+
+    ζad = w; VI.scale!(ζad, 1 / normC(ζad))
+    ζ   = v; VI.scale!(ζ,   1 / normC(ζ))
+    VI.scale!(ζad, 1 / VI.inner(ζ, ζad))
+    return (; ζ, ζad)
+end
+
 # Zero-Hopf test function for the Fold functional
-function test_zh(iter, state)
+function test_discrete_event_from_fold(iter, state)
+    𝐅 = get_formulation(getprob(iter))
     if isnothing(state.eigvals)
-        iter.prob.prob.ZH = 1
+        𝐅.ZH = 1
     else
-        ϵ = iter.contparams.tol_stability
+        ϵ = getcontparams(iter).tol_stability
         ρ = minimum(abs ∘ real, state.eigvals)
-        iter.prob.prob.ZH = mapreduce(x -> ((real(x) > ρ) & (imag(x) > ϵ)), +, state.eigvals)
+        𝐅.ZH = mapreduce(x -> ((real(x) > ρ) & (imag(x) > ϵ)), +, state.eigvals)
     end
-    return iter.prob.prob.ZH
+    return 𝐅.ZH
 end
 
 # Bogdanov-Takens / Cusp test function for the Fold functional
-function test_bt_cusp(iter, state)
+function test_continuous_event_from_fold(iter, state)
     probma = getprob(iter)
     𝐅 = get_formulation(probma)
 
@@ -556,20 +552,22 @@ function test_bt_cusp(iter, state)
     zu = getx(state)
     x = getvec(zu, 𝐅) # fold point
     newpar = getparams(iter, state)
-    J_at_xp = jacobian(𝐅.prob_vf, x, newpar)
-    JAd_at_xp = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J_at_xp)
+    J = jacobian(𝐅.prob_vf, x, newpar)
+    J★ = has_adjoint(𝐅) ? jacobian_adjoint(𝐅, x, newpar) : transpose(J)
 
-    bd_vec = _compute_bordered_vectors(𝐅, J_at_xp, JAd_at_xp)
+    bd_vec = _compute_bordered_vectors(𝐅, J, J★)
 
     # compute new b
     ζ = bd_vec.v
     VI.scale!(ζ, 1 / 𝐅.norm(ζ))
 
     # compute new a
-    ζstar = bd_vec.w
-    VI.scale!(ζstar, 1 / 𝐅.norm(ζstar))
+    ζ★ = bd_vec.w
+    VI.scale!(ζ★, 1 / 𝐅.norm(ζ★))
 
-    𝐅.BT = VI.inner(ζstar, ζ)
+    # compute test functions
+    M = getmassmatrix(𝐅.prob_vf, x, newpar)
+    𝐅.BT = dot_with_mass(ζ★, M, ζ)
     𝐅.CP = getp(state.τ)
 
     return 𝐅.BT, 𝐅.CP
@@ -582,9 +580,9 @@ struct FoldEig{P, S} <: AbstractCodim2EigenSolver
 end
 FoldEig(solver) = FoldEig(solver, nothing)
 
-function (eig::FoldEig)(Jma, nev; kwargs...)
+function (eig::FoldEig)(Jma::MAJacobian, nev; kwargs...)
     n = min(nev, length(getvec(Jma.x)))
-    𝐅 = Jma.pbma
+    𝐅 = Jma.prob
     newpar = set(Jma.params, getlens(𝐅), getp(Jma.x))
     J = jacobian(𝐅.prob_vf, getvec(Jma.x, 𝐅), newpar)
     return eig.eigsolver(J, n; kwargs...)
@@ -596,4 +594,4 @@ end
 
 geteigenvector(eig::FoldEig, vectors, i::Int) = geteigenvector(eig.eigsolver, vectors, i)
 
-get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}, eig::FoldEig) where {T} = get_bifurcation_type(it, state, status, interval, eig.eigsolver)
+get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}, eig::FoldEig) where {T} = get_bifurcation_type(it, state, status, interval, eig.eigsolver) # allows hopf=>pd/ns

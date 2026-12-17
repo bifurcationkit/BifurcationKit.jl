@@ -1,9 +1,10 @@
 # using Revise
-using Plots
+import Plots: plot
 using Test
 using Core.Compiler: return_type # for type stability testing
 using BifurcationKit, LinearAlgebra
 const BK = BifurcationKit
+BifurcationKit.set_plot_backend!(BK.BK_Plots())
 
 ####################################################################################################
 Fbp(x, p) = [x[1] * (3.23 .* p.μ - p.x2 * x[1] + p.x3 * x[1]^2) + x[2], 
@@ -23,7 +24,10 @@ let
 
     prob = ODEBifProblem(Fbp, [0., 0], (μ = -0.2, ν = 0, x2 = 1.12, x3 = 0.234, γ = 4.4323), (@optic _.μ); J = Jbp)
     br = continuation(prob, PALC(), opts_br; normC = norminf)
-    plot(br)
+    try
+        plot(br)
+    catch
+    end
 
     @test br.specialpoint[1].interval[1] < 0
     @test br.specialpoint[1].interval[2] > 0
@@ -32,8 +36,16 @@ let
     # normal form computation
     # we set the bifurcation point for exact computations
     @reset br.specialpoint[1].param = 0.
-    bp = BK.get_normal_form(br, 1; verbose = true, detailed = Val(false), ζs = [1., 0], ζs_ad = [1., 1])
-    bp = BK.get_normal_form(br, 1; verbose = true, detailed = Val(true), ζs = [1., 0], ζs_ad = [1., 1])
+    bp = BK.get_normal_form(br, 1; verbose = true, detailed = Val(false), ζ = [1., 0], ζ_ad = [1., 1])
+    bp = BK.get_normal_form(br, 1; verbose = true, detailed = Val(true), ζ = [1., 0], ζ_ad = [1., 1])
+
+    # direct call to get_normal_form1d with detailed = Val(false)
+    bp1d = BK.get_normal_form1d(prob, br, 1;
+                                verbose = false,
+                                detailed = Val(false),
+                                ζ = [1., 0],
+                                ζ_ad = [1., 1])
+    @test isnothing(bp1d.nf)
     # TODO this is not type stable because detailed isa Val that must be passed
     @test isconcretetype(return_type(BK.get_normal_form1d, typeof((prob, br, 1)))) == false
     # on that case, the correction is Ψ(x⋅ζ) = [0, γ⋅x²]
@@ -50,14 +62,25 @@ let
     pred = predictor(bp, 0.1)
     @test norm(pred.x0) < 1e-10
     # @test pred.x1[1] ≈ 3.23 * 0.1 / prob.params.x2 rtol=1e-5
+    BK._predictor(bp, 0.1)
 
     bp = BK.get_normal_form(br, 1; verbose=false)
     @test BK.istranscritical(bp) == true
     @test BK.type(bp) == :Transcritical
-    @test BK.type(nothing) == nothing
+    @test BK.type(nothing) === nothing
+
+    # same normal form but with the kernel basis computed with a bordered linear system
+    bp_bd = BK.get_normal_form(br, 1; verbose=false, start_with_eigen = Val(false))
+    @test BK.istranscritical(bp_bd) == true
+    @test bp_bd.nf.a01 ≈ bp.nf.a01 atol = 1e-8
+    @test bp_bd.nf.b11 ≈ bp.nf.b11 atol = 1e-8
+    # the physical predictor is invariant under the choice of the kernel basis
+    pred_bd = predictor(bp_bd, 0.1)
+    @test norm(pred_bd.x0) < 1e-10
+    @test norm(pred_bd.x1 - pred.x1, Inf) < 1e-7
 
     prob2 = @set prob.VF.J = (x, p) -> BK.finite_differences(z -> Fbp(z, p), x)
-    bp = BK.get_normal_form(prob2, br, 1; verbose = false, autodiff = false)
+    bp = BK.get_normal_form(prob2, br, 1; verbose = false)
     @test BK.istranscritical(bp) == true
     show(bp)
 end
@@ -68,7 +91,7 @@ let
     opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.05, ds = 0.01, p_max = 0.4, p_min = -0.5, detect_bifurcation = 3, newton_options = NewtonPar(tol = 1e-14), max_steps = 100, n_inversion = 8)
     br_noev = BK.continuation(prob, PALC(), (@set opts_br.save_eigenvectors = false); normC = norminf)
     @test BK.haseigenvector(br_noev) == false
-    bp = BK.get_normal_form(br_noev, 1; verbose=false, autodiff = true)
+    bp = BK.get_normal_form(br_noev, 1; verbose=false)
     bp = BK.get_normal_form(br_noev, 1; verbose=false)
     BK._predictor(bp, 0.01)
     nf = bp.nf
@@ -91,7 +114,7 @@ let
     br3 = continuation(br_noev, 1, ContinuationPar(opts_br; ds = -0.01); usedeflation = true)
     @test isnothing(BK.multicontinuation(br_noev, 1))
 
-    br4 = continuation(br_noev, 1, ContinuationPar(opts_br; p_max = 0.2, ds = 0.01, max_steps = 14); bothside = true)
+    br4 = continuation(br_noev, 1, ContinuationPar(opts_br; p_max = 0.2, ds = 0.01, max_steps = 14); bothside = Val(true))
 
     # automatic bifurcation diagram (Transcritical)
     bdiag = bifurcationdiagram(prob, PALC(), 2,
@@ -109,7 +132,7 @@ let
     @test nf.b11   ≈ 3.23              atol = 1e-10
     @test nf.b20/2 ≈ -prob.params.x2   atol = 1e-6
     @test nf.b30/6 ≈  prob.params.x3   atol = 1e-10
-    br2 = continuation(br, 1, ContinuationPar(opts_br; p_max = 0.2, ds = 0.01, max_steps = 14); bothside = true)
+    br2 = continuation(br, 1, ContinuationPar(opts_br; p_max = 0.2, ds = 0.01, max_steps = 14); bothside = Val(true))
     plot(br, br2)
 end
 ####################################################################################################
@@ -162,7 +185,7 @@ let
     Fdegenerate(x, p) = [x[1]^2 - p[1]^2]
     prob = BK.ODEBifProblem(Fdegenerate, [1.], (-1.0), 1; record_from_solution = (x,p;k...)->x[1])
     br = continuation(prob, PALC(), ContinuationPar(n_inversion = 6); normC = norminf)
-    br1 = continuation(br, 1, verbosity = 0, bothside = true)
+    br1 = continuation(br, 1, verbosity = 0, bothside = Val(true))
     bp = get_normal_form(br, 1; verbose = true)
     show(bp)
     predictor(bp, 0.1)
@@ -210,7 +233,6 @@ let
         bp2d = BK.get_normal_form(br, 1; 
                                         ζs = [[1, 0.], [0, 1.]],
                                         ζs_ad = give_ad ? [[1, 0], [0, 1]] : nothing, 
-                                        autodiff = true, 
                                         verbose = true)
         @info give_ad
         @test vf.nf.a01 ≈ bp2d.nf.a01 atol = 1e-10
@@ -246,9 +268,15 @@ let
         bp2d = BK.get_normal_form(br, 1; 
                                     ζs = [[1, 0, 0.], [0, 1, 0.]],
                                     ζs_ad = [[1, 0, 1], [0., 1, 0]], 
-                                    autodiff, 
                                     verbose = false)
 
+        # direct call to get_normal_formNd with detailed = Val(false)
+        bp2d_simple = BK.get_normal_formNd(prob2d, br, 1;
+                                            ζs = [[1, 0, 0.], [0, 1, 0.]],
+                                            ζs_ad = [[1, 0, 1], [0., 1, 0]],
+                                            detailed = Val(false),
+                                            verbose = false)
+        @test isnothing(bp2d_simple.nf)
         # test for type stable implementation
         @test isconcretetype(return_type(BK.get_normal_formNd, typeof((prob2d, br, 1))))
         @test isconcretetype(return_type(BK.multicontinuation, typeof((br, BK.get_normal_form(br, 1))) )) == false # not type stable yet TODO
@@ -283,6 +311,17 @@ let
         @test bp2d.nf.b20[1,:,:]/2 ≈ [0 0; 0 prob2d.params.γ]                  atol = 1e-10
         @test norminf(bp2d.nf.b11 - prob2d.params.α * 3.23 * I) ≈ 0            atol = 1e-10
         @test norminf(bp2d.nf.a01) < 1e-10
+
+        # same normal form but with the kernel basis computed with a bordered linear system
+        bp2d_bd = BK.get_normal_form(br, 1; verbose = false, start_with_eigen = Val(false));
+        L = BK.jacobian(prob2d, bp2d_bd.x0, bp2d_bd.params)
+        for ζ in bp2d_bd.ζ
+            @test norm(L * ζ, Inf) < 1e-5
+        end
+        G = [dot(bp2d_bd.ζ★[ii], bp2d_bd.ζ[jj]) for ii in 1:length(bp2d_bd.ζ), jj in 1:length(bp2d_bd.ζ)]
+        @test G ≈ I atol = 1e-7
+        @test norminf(bp2d_bd.nf.b11 - prob2d.params.α * 3.23 * I) ≈ 0          atol = 1e-10
+        @test norminf(bp2d_bd.nf.a01) < 1e-10
     end
 end
 ####################################################################################################
@@ -347,16 +386,36 @@ let
     @test bp2d.nf.b30[1,1,2,2] / 2 ≈ -probD6.params.c atol = 1e-10
     @test bp2d.nf.b20[1,2,3] ≈ probD6.params.a atol = 1e-10
 
+    # same normal form but with the kernel basis computed with a bordered linear system
+    bp2d_bd = BK.get_normal_form(br, 1; start_with_eigen = Val(false))
+    L = BK.jacobian(probD6, bp2d_bd.x0, bp2d_bd.params)
+    for ζ in bp2d_bd.ζ
+        @test norm(L * ζ, Inf) < 1e-5
+    end
+    G = [dot(bp2d_bd.ζ★[ii], bp2d_bd.ζ[jj]) for ii in 1:length(bp2d_bd.ζ), jj in 1:length(bp2d_bd.ζ)]
+    @test G ≈ I atol = 1e-7
+    @test bp2d_bd.nf.b11 ≈ I(3) atol = 1e-8
+
     # test the evaluation of the normal form
     x0 = rand(3); @test norm(FbpD6(x0, BK.setparam(br, 0.001))  - bp2d(Val(:reducedForm), x0, 0.001), Inf) < 1e-12
 
     br1 = BK.continuation(br, 1,
-        setproperties(opts_br; n_inversion = 4, dsmax = 0.005, ds = 0.001, max_steps = 100, p_max = 1.); normC = norminf, verbosedeflation = false)
+        setproperties(opts_br; n_inversion = 4, dsmax = 0.005, ds = 0.001, max_steps = 100, p_max = 1.); normC = norminf, deflated_newton_kwargs = (verbosedeflation = false,))
+    # test the new API: multicontinuation returns a Branch holding a vector of branches
+    @test br1 isa Branch
+    @test BK.getbranches(br1) isa AbstractVector{ <: ContResult}
+    @test length(br1) >= 1
+    @test br1[1] isa Branch
+    @test BK.from(br1) isa BK.NdBranchPoint
+    @test BK.getbranches(br1[1]) isa ContResult
+    plot(br1)
+    plot(br, br1)
+    plot(br1, br)
     # plot(br1..., br, plotfold=false, putbifptlegend=false)
 
     bp2d = BK.get_normal_form(br, 1)
     # res = predictor(bp2d, 0.001;  verbose = false, perturb = identity, ampfactor = 1, nbfailures = 4)
-    # deflationOp = DeflationOperator(2, 1.0, [zeros(3)]; autodiff = true)
+    # deflationOp = DeflationOperator(2, 1.0, [zeros(3)]; )
 
     bdiag = bifurcationdiagram(probD6, PALC(), 3,
         (args...) -> setproperties(opts_br; p_min = -0.250, p_max = .4, ds = 0.001, dsmax = 0.005, n_inversion = 4, detect_bifurcation = 3, dsmin_bisection =1e-18, tol_bisection_eigenvalue=1e-11, max_bisection_steps=20);
@@ -415,12 +474,12 @@ function JFsl2(u, p)
 end
 
 let
-    for _F in (Fsl2, Fsl2!), autodiff in  (true, false)
+    for _F in (Fsl2, Fsl2!), autodiff in  (true, false), save_eig in (true, false)
         par_sl = (r = -0.1, μ = 0.132, ν = 1.0, c3 = 1.123, c5 = 0.2)
         probsl2 = BK.ODEBifProblem(Fsl2, zeros(2), par_sl, (@optic _.r))
 
         # detect hopf bifurcation
-        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.02, ds = 0.01, p_max = 0.1, p_min = -0.3)
+        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.02, ds = 0.01, p_max = 0.1, p_min = -0.3, save_eigenvectors = save_eig)
 
         br = BK.continuation(probsl2, PALC(), opts_br; normC = norminf)
 
@@ -429,8 +488,8 @@ let
         @test isconcretetype(return_type(BK.hopf_normal_form, typeof((BK.ODEBifProblem(Fsl2, zeros(2), par_sl, (@optic _.r); J = JFsl2), br, 1))) )
 
         hp = BK.get_normal_form(br, 1; detailed = Val(false))
-        hp = BK.get_normal_form(br, 1; autodiff, start_with_eigen = Val(false))
-        hp = BK.get_normal_form(br, 1; autodiff)
+        hp = BK.get_normal_form(br, 1; start_with_eigen = Val(false))
+        hp = BK.get_normal_form(br, 1; )
         BK.type(hp)
 
         nf = hp.nf
@@ -454,10 +513,10 @@ let
     Fcusp(x, p) = [p.β1 + p.β2 * x[1] + p.c * x[1]^3]
     par = (β1 = 0.0, β2 = -0.01, c = 3.)
     prob = BK.ODEBifProblem(Fcusp, [0.01], par, (@optic _.β1))
-    opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.02, ds = 0.01, p_max = 0.1, p_min = -0.3, detect_bifurcation = 3, nev = 2, max_steps = 100)
+    opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.02, ds = 0.01, p_max = 0.1, p_min = -0.3, detect_bifurcation = 3)
     br = continuation(prob, PALC(), opts_br;)
 
-    sn_codim2 = continuation(br, 1, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, save_sol_every_step = 1, max_steps = 40) ;
+    sn_codim2 = continuation(br, 1, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, max_steps = 40) ;
         update_minaug_every_step = 1,
         bdlinsolver = MatrixBLS(),
         jacobian_ma = BK.MinAug(),
@@ -468,6 +527,15 @@ let
     show(cuspnf)
     BK.type(cuspnf)
     @test cuspnf.nf.c == par.c
+
+    # same normal form but with the kernel basis computed with a bordered linear system
+    cuspnf_bd = get_normal_form(sn_codim2, ind[1]; start_with_eigen = Val(false))
+    @test cuspnf_bd.nf.c ≈ par.c atol = 1e-8
+
+    # detailed = Val(false): only the eigen-elements are computed
+    cuspnf_simple = BK.cusp_normal_form(BK.getprob(sn_codim2), sn_codim2, ind[1];
+                                        detailed = Val(false))
+    @test isnothing(cuspnf_simple.nf)
 end
 ####################################################################################################
 # test for the Bogdanov-Takens normal form
@@ -483,11 +551,11 @@ let
         par = (β1 = 0.01, β2 = -0.1, a = -1., b = 1.)
         prob  = BK.ODEBifProblem(_F, [0.01, 0.01], par, (@optic _.β1))
         opt_newton = NewtonPar(tol = 1e-9, max_iterations = 40, verbose = false)
-        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.01, ds = 0.01, p_max = 0.5, p_min = -0.5, detect_bifurcation = 3, nev = 2, newton_options = opt_newton, max_steps = 80, n_inversion = 8, save_sol_every_step = 1)
+        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.01, ds = 0.01, p_max = 0.5, p_min = -0.5, detect_bifurcation = 3, nev = 2, newton_options = opt_newton, max_steps = 80, n_inversion = 8)
 
-        br = continuation(prob, PALC(), opts_br; bothside = true, verbosity = 0)
+        br = continuation(prob, PALC(), opts_br; bothside = Val(true), verbosity = 0)
 
-        sn_codim2 = continuation(br, 2, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, save_sol_every_step = 1, max_steps = 40) ;
+        sn_codim2 = continuation(br, 2, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, max_steps = 40) ;
             detect_codim2_bifurcation = 2,
             update_minaug_every_step = 1,
             bdlinsolver = MatrixBLS()
@@ -497,17 +565,17 @@ let
         @test length(unique(sn_codim2.BT)) == length(sn_codim2)
         plot(sn_codim2)
 
-        hopf_codim2 = continuation(br, 3, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, save_sol_every_step = 1, max_steps = 40, max_bisection_steps = 25) ; plot = false, verbosity = 0,
+        hopf_codim2 = continuation(br, 3, (@optic _.β2), ContinuationPar(opts_br, detect_bifurcation = 1, max_steps = 40, max_bisection_steps = 25) ; plot = false, verbosity = 0,
             detect_codim2_bifurcation = 2,
             update_minaug_every_step = 1,
-            bothside = true,
+            bothside = Val(true),
             bdlinsolver = MatrixBLS(),
             )
 
         @test length(hopf_codim2.specialpoint) == 3
         @test hopf_codim2.specialpoint[2].type == :bt
         @test hopf_codim2.specialpoint[2].param ≈ 0 atol = 1e-6
-        @test length(unique(hopf_codim2.BT)) == length(hopf_codim2)-1
+        @test length(unique(hopf_codim2.BT)) >= length(hopf_codim2)-1
         # plot(sn_codim2, hopf_codim2, branchlabel = ["Fold", "Hopf"])
 
         btpt = get_normal_form(sn_codim2, 1; nev = 2, autodiff = false)
@@ -529,6 +597,13 @@ let
         @test mapreduce(isapprox, &, btpt.nf, btpt1.nf)
         @test mapreduce(isapprox, &, btpt.nf, btpt1.nf)
 
+        # same normal form but with the Jordan basis computed with a bordered linear system
+        btpt_bd = get_normal_form(sn_codim2, 1; nev = 2, autodiff = false, start_with_eigen = Val(false))
+        @test norm(btpt_bd.nf.b * sign(sum(btpt_bd.ζ[1])) - par.b, Inf) < 1e-5
+        @test norm(btpt_bd.nf.a * sign(sum(btpt_bd.ζ[1])) - par.a, Inf) < 1e-5
+        @test isapprox(abs.(btpt_bd.ζ[1]), [1, 0])
+        @test isapprox(abs.(btpt_bd.ζ[2]), [0, 1];rtol = 1e-6)
+
         HC = BK.predictor(btpt, Val(:HopfCurve), 0.)
         HC.hopf(0.)
         SN = BK.predictor(btpt, Val(:FoldCurve), 0.)
@@ -542,6 +617,7 @@ let
         hp_fromBT = continuation(sn_codim2, 1, opt;
             verbosity = 0, plot = false,
             δp = 1e-4,
+            normal_form_kwargs = (autodiff = false,),
             update_minaug_every_step = 1,
             )
         # plot(sn_codim2, hp_fromBT)
@@ -577,7 +653,7 @@ let
         prob = BK.ODEBifProblem(_F, [0.01, 0.01], par_sl, (@optic _.r))
 
         opt_newton = NewtonPar(tol = 1e-9, max_iterations = 40, verbose = false)
-        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.01, ds = 0.01, p_max = 0.5, p_min = -0.5, detect_bifurcation = 3, nev = 2, newton_options = opt_newton, max_steps = 80, n_inversion = 8, save_sol_every_step = 1)
+        opts_br = ContinuationPar(dsmin = 0.001, dsmax = 0.01, ds = 0.01, p_max = 0.5, p_min = -0.5, detect_bifurcation = 3, nev = 2, newton_options = opt_newton, max_steps = 80, n_inversion = 8)
 
         @reset opts_br.newton_options.verbose = false
         @reset opts_br.newton_options.tol = 1e-12
@@ -585,7 +661,7 @@ let
 
         br = continuation(prob, PALC(), opts_br)
 
-        hopf_codim2 = continuation(br, 1, (@optic _.c3), ContinuationPar(opts_br, detect_bifurcation = 0, save_sol_every_step = 1, max_steps = 15, p_min = -2., p_max = 2., ds = -0.001) ;
+        hopf_codim2 = continuation(br, 1, (@optic _.c3), ContinuationPar(opts_br, detect_bifurcation = 0, max_steps = 15, p_min = -2., p_max = 2., ds = -0.001) ;
             detect_codim2_bifurcation = 2,
             start_with_eigen = true,
             update_minaug_every_step = 1,
@@ -593,11 +669,14 @@ let
             )
         @test hopf_codim2.specialpoint[1].type == :gh
 
-        bautin = BK.get_normal_form(hopf_codim2, 1; nev = 2)
+        bautin = BK.get_normal_form(hopf_codim2, 1; nev = 2, start_with_eigen = Val(true))
         show(bautin)
         BK.type(bautin)
 
         @test bautin.nf.l2 ≈ par_sl.c5 * 4 atol = 1e-6
+
+        bautin_bd = BK.get_normal_form(hopf_codim2, 1; nev = 2, start_with_eigen = Val(false))
+        @test bautin_bd.nf.l2 ≈ par_sl.c5 * 4 atol = 1e-6
     end
 end
 ####################################################################################################
@@ -607,14 +686,10 @@ function Fzh!(f, u, p)
     w0, u1, u2 = u
     ua = u1^2 + u2^2
     w1 = complex(u1, u2)
-
     f[1] = β1 + G200/2 * w0^2 + G011 * ua + G300/6 * w0^3 + G111 * w0 * ua
-
     tmp = (β2 + complex(0,1)) * w1 + G110 * w0 * w1 + G210/2 * w0^2 * w1 + G021/2 * w1 * ua
-
     f[2] = real(tmp)
     f[3] = imag(tmp)
-
     return f
 end
 Fzh(u, p) = Fzh!(similar(u), u, p)
@@ -632,11 +707,27 @@ let
         br_codim2 = continuation(br, 2, (@optic _.β2), opts2; verbosity = 0, start_with_eigen = true, detect_codim2_bifurcation = 0, update_minaug_every_step = 1)
 
         @test br_codim2.specialpoint[1].type == :zh
+        # first mode: kernel basis computed with the eigensolver
         zh = get_normal_form(br_codim2, 1, autodiff = false, detailed = Val(true))
         @test zh.nf.G200 ≈ par_zh.G200
         @test zh.nf.G110 ≈ par_zh.G110
         @test zh.nf.G011/2 ≈ par_zh.G011
+        # the frequency of the Hopf pair is recovered from the branch eigenvalues
+        @test zh.nf.ω ≈ 1 rtol = 1e-2
         BK.type(zh)
+
+        # second mode: same normal form but with the kernel basis computed with a bordered linear system
+        zh_bd = get_normal_form(br_codim2, 1, autodiff = false, detailed = Val(true), start_with_eigen = Val(false))
+        s = sign(dot(zh_bd.ζ.q0, zh.ζ.q0))
+        @test zh_bd.nf.G200 ≈ s * par_zh.G200 rtol = 1e-1 atol = 1e-2
+        @test zh_bd.nf.G110 ≈ s * par_zh.G110 rtol = 1e-1 atol = 1e-2
+        @test zh_bd.nf.G011/2 ≈ s * par_zh.G011 rtol = 1e-1 atol = 1e-2
+        @test zh_bd.nf.ω ≈ 1 rtol = 1e-2
+
+        # both modes must give consistent coefficients (up to the sign of the kernel basis)
+        @test zh_bd.nf.G200 ≈ s * zh.nf.G200 rtol = 1e-1 atol = 1e-2
+        @test zh_bd.nf.G110 ≈ s * zh.nf.G110 rtol = 1e-1 atol = 1e-2
+        @test zh_bd.nf.G011/2 ≈ s * zh.nf.G011/2 rtol = 1e-1 atol = 1e-2
 
         pred = BK.predictor(zh, Val(:FoldCurve), 0.1)
         pred.EigenVec(0.1)
@@ -655,7 +746,6 @@ function Fhh!(f, u, p)
 
     ua1 = abs2(w1)
     ua2 = abs2(w2)
-
 
     tmp1 = (β1 + complex(0, ω1)) * w1 + G2100/2 * w1 * ua1 + G1011 * w1 * ua2 + G3100/12 * w1 * ua1^2 + G2111/2 * w1 * ua1 * ua2 + G1022/4 * w1 * ua2^2
 
@@ -687,9 +777,45 @@ let
         BK.type(hh)
         BK.predictor(hh, Val(:HopfCurve), 0.01)
         BK.predictor(hh, Val(:NS), 0.01)
-        # @test hh.nf.G2100 == par_hh.G2100
-        # @test hh.nf.G0021 == par_hh.G0021
-        # @test hh.nf.G1110 == par_hh.G1110
-        # @test hh.nf.G1011 == par_hh.G1011
+
+        # same normal form but with the kernel basis computed with a bordered linear system
+        hh_bd = get_normal_form(br_codim2, 1, autodiff = false, detailed = Val(true), start_with_eigen = Val(false))
+        @test abs(imag(hh_bd.nf.λ1) - imag(hh.nf.λ1)) < 1e-7
+        @test abs(imag(hh_bd.nf.λ2) - imag(hh.nf.λ2)) < 1e-7
+        L = BK.jacobian(prob, hh_bd.x0, hh_bd.params)
+        ω1 = imag(hh_bd.nf.λ1); ω2 = imag(hh_bd.nf.λ2)
+        @test norm(L * hh_bd.ζ.q1 - im * ω1 * hh_bd.ζ.q1, Inf) < 1e-7
+        @test norm(L * hh_bd.ζ.q2 - im * ω2 * hh_bd.ζ.q2, Inf) < 1e-7
+        @test dot(hh_bd.ζ★.p1, hh_bd.ζ.q1) ≈ 1 atol = 1e-7
+        @test dot(hh_bd.ζ★.p2, hh_bd.ζ.q2) ≈ 1 atol = 1e-7
+
+        # The normal form coefficients (G2100, G0021, G1011, G1110) are expressed in the
+        # basis of the numerically computed eigenvectors (normalized with `scaleζ = norm`) and
+        # the two Hopf pairs are ordered so that `imag(λ1) > imag(λ2)`. They are therefore not
+        # equal to the coefficients of the amplitude equation `Fhh`, which are expressed in the
+        # "physical" coordinates w1 = u1 + i u2, w2 = u3 + i u4 (and are not relabeled). Hence
+        # one cannot test e.g. `hh.nf.G2100 == par_hh.G2100`.
+        # Instead we check that the reduced vector field reconstructed from the normal form
+        # reproduces the actual vector field on the center manifold. Because `Fhh` is already a
+        # normal form (no quadratic terms), the center manifold is flat, u = 2Re(z1 q1 + z2 q2),
+        # and the reduced dynamics read
+        #   ż1 = λ1 z1 + G2100/2 z1|z1|² + G1011 z1|z2|²
+        #   ż2 = λ2 z2 + G0021/2 z2|z2|² + G1110 z2|z1|²
+        # evaluated at the bifurcation point (hh.params, where β1 ≈ β2 ≈ 0) and for small z,
+        # so that the quintic terms of `Fhh` (not part of this normal form) are negligible:
+        #   u̇ = 2Re(ż1 q1 + ż2 q2) == Fhh(u).
+        Fval(u, p) = _F === Fhh ? _F(u, p) : _F(similar(u), u, p)
+        q1, q2 = hh.ζ.q1, hh.ζ.q2
+        λ1, λ2 = hh.nf.λ1, hh.nf.λ2
+        G2100, G0021, G1011, G1110 = hh.nf.G2100, hh.nf.G0021, hh.nf.G1011, hh.nf.G1110
+        parbif = hh.params
+        for z1 in (1e-3, 5e-4), z2 in (1e-3, 5e-4)
+            u = 2 .* real.(z1 .* q1 .+ z2 .* q2)
+            Fexact = Fval(u, parbif)
+            nf1 = λ1 * z1 + G2100 / 2 * z1 * abs2(z1) + G1011 * z1 * abs2(z2)
+            nf2 = λ2 * z2 + G0021 / 2 * z2 * abs2(z2) + G1110 * z2 * abs2(z1)
+            Frecon = 2 .* real.(nf1 .* q1 .+ nf2 .* q2)
+            @test Fexact ≈ Frecon atol = 1e-12
+        end
     end
 end

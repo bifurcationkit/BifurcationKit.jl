@@ -28,7 +28,9 @@ module MakieExt
                            plotAllDCBranch,
                            plot_DCont_branch,
                            AbstractResult,
-                           NSCont,
+                           Branch,
+                           getbranches,
+                           NSCont, PDCont, PDPeriodicOrbitCont, NSPeriodicOrbitCont,
                            HopfCont,
                            is_supercritical
     include("plot.jl")

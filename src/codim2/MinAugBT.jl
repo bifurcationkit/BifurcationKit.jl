@@ -54,11 +54,13 @@ function BTMinimallyAugmentedFormulation(prob, a, b,
 end
 
 """
-For an initial guess from the index of a BT bifurcation point located in ContResult.specialpoint, returns a point which will be refined using `newtonBT`.
+For an initial guess from the index of a BT bifurcation point located in ContResult.specialpoint, returns a point which will be refined using `newton_bt`.
 """
 function bt_point(br::AbstractResult{<: AbstractTwoParamCont, Tprob}, index::Int) where {Tprob}
     bptype = br.specialpoint[index].type
-    @assert bptype == :bt "This should be a BT point"
+    if !(bptype == :bt)
+        error("This should be a BT point")
+    end
     specialpoint = br.specialpoint[index]
     # specialpoint.x should be an AbstractMASolution
     return BorderedArray(_copy(get_solution(specialpoint.x)), [specialpoint.x.p1, specialpoint.param])
@@ -231,7 +233,7 @@ function (::BTLinearSolverMinAug)(Jbt, du::BorderedArray{vectype, T}; debugArray
     # kwargs is used by AbstractLinearSolver
     out =  btMALinearSolver((Jbt.x).u,
                  (Jbt.x).p,
-                 Jbt.fldpb,
+                 Jbt.prob,
                  Jbt.params,
                  du.u, du.p)
     # this type annotation enforces type stability
@@ -241,15 +243,15 @@ end
 @inline has_adjoint(BTpb::BTMAProblem) = has_adjoint(BTpb.prob)
 @inline is_symmetric(BTpb::BTMAProblem) = is_symmetric(BTpb.prob)
 residual(BTpb::BTMAProblem, x, p) = BTpb.prob(x, p)
-jacobian(BTpb::BTMAProblem, x, p) = (x = x, params = p, fldpb = BTpb.prob)
+jacobian(BTpb::BTMAProblem, x, p) = MAJacobian(x, p, BTpb.prob)
 jacobian_adjoint(BTpb::BTMAProblem, args...) = jacobian_adjoint(BTpb.prob, args...)
 ################################################################################################### Newton functions
 """
 $(TYPEDSIGNATURES)
 
 This function turns an initial guess for a BT point into a solution to the BT problem based on a Minimally Augmented formulation. The arguments are as follows
-- `prob::AbstractBifurcationFunction`
-- `btpointguess` initial guess (x_0, p_0) for the BT point. It should be a `BorderedArray` as returned by the function `BTPoint`
+- `prob::AbstractBifurcationProblem`
+- `btpointguess` initial guess (x_0, p_0) for the BT point. It should be a `BorderedArray` as returned by the function `bt_point`
 - `par` parameters used for the vector field
 - `eigenvec` guess for the 0 eigenvector
 - `eigenvec_ad` guess for the 0 adjoint eigenvector
@@ -258,13 +260,13 @@ This function turns an initial guess for a BT point into a solution to the BT pr
 # Optional arguments:
 - `normN = norm`
 - `bdlinsolver` bordered linear solver for the constraint equation
-- `jacobian_ma::Symbol = true` how the linear system (for newton) is solved. Can be (AutoDiff(), FiniteDifferences(), MinAug())
+- `jacobian_ma::AbstractJacobianType = AutoDiff()` how the linear system (for newton) is solved. Can be (AutoDiff(), FiniteDifferences(), MinAug())
 - `kwargs` keywords arguments to be passed to the regular Newton-Krylov solver
 
 # Simplified call
 Simplified call to refine an initial guess for a BT point. More precisely, the call is as follows
 
-    newton(br::AbstractBranchResult, ind_bt::Int; options = br.contparams.newton_options, kwargs...)
+    newton(br::AbstractBranchResult, ind_bt::Int; options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
@@ -321,7 +323,7 @@ function newton_bt(prob::AbstractBifurcationProblem,
             J = (x, p) -> finite_differences(z -> 𝐁𝐓(z, p), x))
         optn_bt = @set options.linsolver = DefaultLS()
     else
-        prob_bt = BTMAProblem(𝐁𝐓, jacobian_ma, btpointguess, nothing, prob.plotSolution, prob.recordFromSolution)
+        prob_bt = BTMAProblem(𝐁𝐓, jacobian_ma, btpointguess, nothing, plot_solution(prob), record_from_solution(prob))
         # options for the Newton Solver
         optn_bt = @set options.linsolver = BTLinearSolverMinAug()
     end
@@ -353,10 +355,8 @@ This function turns an initial guess for a Bogdanov-Takens point into a solution
 - `ind_bif` bifurcation index in `br`
 
 # Optional arguments:
-- `options::NewtonPar`, default value `br.contparams.newton_options`
+- `options::NewtonPar`, default value `get_newton_options(br)`
 - `normN = norm`
-- `options` You can pass newton parameters different from the ones stored in `br` by using this argument `options`.
-- `jacobian_ma::Symbol = true` specify the way the (newton) linear system is solved. Can be (:autodiff, :finitedifferences, :minaug)
 - `bdlinsolver` bordered linear solver for the constraint equation
 - `start_with_eigen = false` whether to start the Minimally Augmented problem with information from eigen elements. If `start_with_eigen = false`, then:
 
@@ -373,8 +373,8 @@ This function turns an initial guess for a Bogdanov-Takens point into a solution
 function newton_bt(br::AbstractResult{Tkind, Tprob}, ind_bt::Int;
                 probvf = getprob(br).prob.prob_vf,
                 normN = norm,
-                options = br.contparams.newton_options,
-                nev = br.contparams.nev,
+                options = get_newton_options(br),
+                nev = getcontparams(br).nev,
                 start_with_eigen = false,
                 a = nothing,
                 b = nothing,
@@ -397,31 +397,35 @@ function newton_bt(br::AbstractResult{Tkind, Tprob}, ind_bt::Int;
     ζad = _copy(ζ)
 
     if start_with_eigen
-        x0, parbif = get_bif_point_codim2(br, ind_bt)
+        (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bt)
+        restore_problem!(prob_ma.prob_vf, saved, parbif)
 
         # jacobian at bifurcation point
         L = jacobian(prob_ma.prob_vf, x0, parbif)
 
         # computation of zero eigenvector
         λ = zero(VI.scalartype(x0))
-        ζ0, = get_adjoint_basis(L, λ, br.contparams.newton_options.eigsolver.eigsolver; nev, verbose = false)
+        ζ0, = _get_target_eigenvector_from_eigensolver(L, λ, geteigensolver(br).eigsolver; nev, verbose = false)
         ζ .= real.(ζ0)
         VI.scale!(ζ, 1/normN(ζ))
 
         # computation of adjoint eigenvector
         Lt = has_adjoint(prob_ma.prob_vf) ? jacobian_adjoint(prob_ma.prob_vf, x0, parbif) : transpose(L)
-        ζstar, = get_adjoint_basis(Lt, λ, br.contparams.newton_options.eigsolver.eigsolver; nev = nev, verbose = false)
+        ζstar, = _get_target_eigenvector_from_eigensolver(Lt, λ, geteigensolver(br).eigsolver; nev = nev, verbose = false)
         ζad .= real.(ζstar)
         VI.scale!(ζad, 1/normN(ζad))
     else
         # we use a minimally augmented formulation to set the initial vectors
-        @assert ζ isa AbstractVector "We only handle Vectors for now."
+        if !(ζ isa AbstractVector)
+            error("We only handle Vectors for now.")
+        end
         a = ζ
         a = rand(length(ζ))
         b = ζad
         b = rand(length(ζ))
         𝒯 = VI.scalartype(a)
-        x0, parbif = get_bif_point_codim2(br, ind_bt)
+        (; x0, parbif, saved) = get_bif_point_codim2(br, ind_bt)
+        restore_problem!(prob_ma.prob_vf, saved, parbif)
         L = jacobian(prob_ma.prob_vf, x0, parbif)
         newb, _, cv, it = bdlinsolver(L, a, b, zero(𝒯), zero(a), one(𝒯))
         ~cv && @debug "[Bogdanov-Takens] Bordered linear solver for J did not converge."

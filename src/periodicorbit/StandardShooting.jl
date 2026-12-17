@@ -5,12 +5,12 @@ Create a problem to implement the Simple / Parallel Multiple Standard Shooting m
 
 A functional, hereby called `G`, encodes the shooting problem. For example, the following methods are available:
 
-- `residual(pb, orbitguess, par)` evaluates the functional G on `orbitguess`
-- `jvp(pb, orbitguess, par, du)` evaluates the jacobian `dG(orbitguess)⋅du` functional at `orbitguess` on `du`.
-- `pb`(Val(:JacobianMatrixInplace), J, x, par)` compute the jacobian of the functional analytically. This is based on ForwardDiff.jl. Useful mainly for ODEs.
-- `pb(Val(:JacobianMatrix), x, par)` same as above but out-of-place.
+- `po_residual(pb, orbitguess, par)` evaluates the functional G on `orbitguess`
+- `po_jvp(pb, orbitguess, par, du)` evaluates the jacobian `dG(orbitguess)⋅du` functional at `orbitguess` on `du`.
+- `po_jacobian(pb, orbitguess, par)` computes the matrix of the jacobian `dG(orbitguess)` analytically, based on monodromy matrices. Useful mainly for ODEs.
+- `po_jacobian!(pb, J, orbitguess, par)` same as above but overwrites `J` inplace.
 
-You can then call `residual(pb, orbitguess, par)` to apply the functional to a guess. Note that you can generate this guess from a function solution using `generate_solution` or `generate_ci_problem`.
+You can then call `po_residual(pb, orbitguess, par)` to apply the functional to a guess. Note that you can generate this guess from a function solution using `generate_solution` or `generate_ci_problem`.
 
 ## Allowed types
 
@@ -19,6 +19,18 @@ You can then call `residual(pb, orbitguess, par)` to apply the functional to a g
 
 # Internal fields
 $(TYPEDFIELDS)
+
+# Methods
+
+Here are some useful methods you can apply to `pb::Shooting`:
+
+- `get_mesh_size(pb)` returns the number `M` of time slices.
+- `get_time_slices(pb, x)` returns the time slices, either as an `N x M` matrix or as a `BorderedArray`.
+- `getparams(pb)`, `getlens(pb)` and `setparam(pb, p)` give access to the parameters of the model.
+- `isparallel(pb)` returns `true` if the multiple trajectories are simulated in parallel (threading).
+- `generate_solution(pb, orbit, period)` generates a guess from a function `t -> orbit(t)`.
+- `POInterpolation(pb, x)` returns a function interpolating the periodic orbit `x`.
+- `get_periodic_orbit(pb, x, pars)` computes the full periodic orbit, mainly for plotting purposes.
 
 # Jacobian
 $DocStringJacobianPOSh
@@ -63,6 +75,7 @@ where we supply now two `ODEProblem`s. The first one `prob1`, is used to define 
     M::Int64 = 0                         # number of sections
     "`flow::Flow`: implements the flow of the Cauchy problem though the structure [`Flow`](@ref)."
     flow::Tf = Flow()                    # should be a Flow
+    "`ds`: vector of the time differences for each shooting, of length `M`. Defaults to a uniform partition of `[0, 1]`."
     ds::Ts = diff(LinRange(0, 1, M + 1)) # difference of times for multiple shooting
     "`section`: implements a phase condition. The evaluation `section(x, T)` must return a scalar number where `x` is a guess for **one point** on the periodic orbit and `T` is the period of the guess. Also, the method `section(x, T, dx, dT)` must be available and must return the differential of `section`. The type of `x` depends on what is passed to the newton solver. See [`SectionSS`](@ref) for a type of section defined as a hyperplane."
     section::Tsection = nothing          # sections for phase condition
@@ -87,29 +100,25 @@ getparams(sh::Shooting) = sh.par
 setparam(sh::Shooting, p) = set(getparams(sh), getlens(sh), p)
 
 # getindex function for getting the time slices
-_getindex(v, i) = v[i]
-_getindex(v::VI.MinimalVec, i) = v.vec[i]
+@inline _getindex(v, i) = v[i]
+@inline _getindex(v::VI.MinimalVec, i) = v.vec[i]
+@inline _getindex(v::AbstractMatrix, i) = @view v[:, i]
 
 function Base.show(io::IO, sh::Shooting)
     color = :cyan; bold = true
     println(io, "┌─ Standard shooting method for periodic orbits (PO) / bvp")
     print(io, "├─ time slices    : ")
     printstyled(io, get_mesh_size(sh), "\n"; color, bold)
-
     print(io, "├─ lens           : ")
     printstyled(io, get_lens_symbol(sh.lens), "\n"; color, bold)
-
     print(io, "├─ jacobian       : ")
     printstyled(io, sh.jacobian, "\n"; color, bold)
-
     print(io, "├─ update section : ")
     printstyled(io, sh.update_section_every_step, "\n"; color, bold)
-
     if sh.flow isa FlowDE
         print(io, "├─ integrator     : ")
         printstyled(io, "$(typeof(sh.flow.alg).name.name)\n"; color, bold)
     end
-
     print(io, "└─ parallel       : ")
     printstyled(io, isparallel(sh), "\n"; color, bold)
 end
@@ -118,7 +127,7 @@ end
 function updatesection!(sh::Shooting, x, pars)
     @debug "Update section shooting"
     x1 = get_time_slice(sh, x, 1)
-    @views update!(sh.section, vector_field(sh.flow, x1, pars), x1)
+    update!(sh.section, vector_field(sh.flow, x1, pars), x1)
     sh.section.normal ./= norm(sh.section.normal)
     return true
 end
@@ -136,125 +145,86 @@ end
     return reshape(x[begin:end-1], N, M)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# Standard shooting functional using AbstractVector, convenient for IterativeSolvers.
-@views function po_residual(sh::Shooting, x::AbstractVector, pars)
+# store a time slice, broadcasting when possible to avoid temporaries
+@inline _copyto_slice!(dest::AbstractArray, src) = dest .= src
+@inline _copyto_slice!(dest, src) = _copyto!(dest, src)
+
+# set the period part of the guess / result
+@inline _setperiod!(x::AbstractVector, T) = (x[end] = T; x)
+@inline _setperiod!(x::BorderedArray, T) = (x.p = T; x)
+
+# Standard shooting functional, common to AbstractVector and BorderedArray
+function po_residual(sh::Shooting, x::Union{AbstractVector, BorderedArray}, pars)
+    # period of the cycle
     T = getperiod(sh, x)
 
-    # extract the orbit guess and reshape it into a matrix as it's more convenient to handle it
+    # extract the orbit guess and the result
     xc = get_time_slices(sh, x)
-
-    # variable to hold the computed result
-    out = similar(x)
+    out = VI.zerovector(x)
     outc = get_time_slices(sh, out)
 
     po_residual_bare!(sh, outc, xc, pars, T)
 
     # add constraint
-    out[end] = @views sh.section(get_time_slice(sh, xc, 1), T)
+    _setperiod!(out, sh.section(_getindex(xc, 1), T))
     return out
 end
 
 @views function po_residual_bare!(sh::Shooting, outc, xc, pars, T)
-    N, M = size(xc)
+    M = get_mesh_size(sh)
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= evolve(sh.flow, xc[:, ii], pars, sh.ds[ii] * T).u .- xc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), evolve(sh.flow, _getindex(xc, ii), pars, sh.ds[ii] * T).u .- _getindex(xc, ip1))
         end
     else
+        xc isa AbstractMatrix || error("Not implemented yet. Try to use an AbstractVector instead")
         solOde = evolve(sh.flow, xc, pars, sh.ds .* T)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= @views solOde[ii][2] .- xc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), solOde[ii].u .- _getindex(xc, ip1))
         end
     end
+    return outc
 end
 
-# shooting functional for BorderedArray
-function po_residual(sh::Shooting, x::BorderedArray, pars)
-    # period of the cycle
-    T = getperiod(sh, x)
-    M = get_mesh_size(sh)
-
-    # variable to hold the computed result
-    out = VI.zerovector(x)
-
-    if ~isparallel(sh)
-        for ii in 1:M
-            ip1 = (ii == M) ? 1 : ii+1
-            _copyto!(_getindex(out.u, ii), evolve(sh.flow, _getindex(x.u, ii), pars, sh.ds[ii] * T).u .- _getindex(x.u, ip1))
-        end
-    else
-        @assert false "Not implemented yet. Try to use an AbstractVector instead"
-    end
-
-    # add constraint
-    out.p = sh.section(get_time_slice(sh, x, 1), T)
-    return out
-end
-
-# jacobian of the shooting functional
-@views function po_jvp(sh::Shooting,
-                    x::AbstractVector,
-                    pars,
-                    dx::AbstractVector; 
-                    δ = getdelta(sh))
-    # period of the cycle
+# jacobian of the shooting functional, common to AbstractVector and BorderedArray
+function po_jvp(sh::Shooting,
+                x::Union{AbstractVector, BorderedArray},
+                pars,
+                dx::Union{AbstractVector, BorderedArray};
+                δ = convert(VI.scalartype(x), getdelta(sh)))
+    # periods of the cycle and of the perturbation
     dT = getperiod(sh, dx)
     T  = getperiod(sh, x)
     M  = get_mesh_size(sh)
 
-    xc = get_time_slices(sh, x)
+    xc  = get_time_slices(sh, x)
     dxc = get_time_slices(sh, dx)
 
     # variable to hold the computed result
-    out = similar(x)
+    out = VI.zerovector(x)
     outc = get_time_slices(sh, out)
 
     if ~isparallel(sh)
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            tmp = jvp(sh.flow, xc[:, ii], pars, dxc[:, ii], sh.ds[ii] * T)
             # call jacobian of the flow, jacobian-vector product
-            outc[:, ii] .= tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* sh.ds[ii] .* dT .- dxc[:, ip1]
+            tmp = jvp(sh.flow, _getindex(xc, ii), pars, _getindex(dxc, ii), sh.ds[ii] * T)
+            _copyto_slice!(_getindex(outc, ii), tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* sh.ds[ii] .* dT .- _getindex(dxc, ip1))
         end
     else
+        xc isa AbstractMatrix && dxc isa AbstractMatrix || error("Not implemented yet. Try using AbstractVectors instead")
         solOde = jvp(sh.flow, xc, pars, dxc, sh.ds .* T)
         # call jacobian of the flow, jacobian-vector product
         for ii in 1:M
             ip1 = (ii == M) ? 1 : ii+1
-            outc[:, ii] .= solOde[ii].du .+ vector_field(sh.flow, solOde[ii].u, pars) .* sh.ds[ii] .* dT .- dxc[:, ip1]
+            _copyto_slice!(_getindex(outc, ii), solOde[ii].du .+ vector_field(sh.flow, solOde[ii].u, pars) .* sh.ds[ii] .* dT .- _getindex(dxc, ip1))
         end
     end
 
     # add constraint
-    N = div(length(x) - 1, M)
-    out[end] = @views sh.section(x[1:N], T, dx[1:N], dT)
-    return out
-end
-
-# jacobian of the shooting functional, this allows for Array state space
-function po_jvp(sh::Shooting, x::BorderedArray, pars, dx::BorderedArray; δ = convert(VI.scalartype(x), getdelta(sh)))
-    dT = getperiod(sh, dx)
-    T  = getperiod(sh, x)
-    M  = get_mesh_size(sh)
-
-    # variable to hold the computed result
-    out = VI.zerovector(x)
-
-    if ~isparallel(sh)
-        for ii in 1:M
-            ip1 = (ii == M) ? 1 : ii+1
-            # call jacobian of the flow
-            tmp = jvp(sh.flow, _getindex(x.u, ii), pars, _getindex(dx.u, ii), sh.ds[ii] * T)
-            _copyto!(_getindex(out.u, ii), tmp.du .+ vector_field(sh.flow, tmp.u, pars) .* (sh.ds[ii] * dT) .- _getindex(dx.u, ip1))
-        end
-    else
-        error("Not implemented yet. Try using AbstractVectors instead")
-    end
-
-    # add constraint
-    out.p = sh.section(_getindex(x.u, 1), T, _getindex(dx.u, 1), dT)
+    _setperiod!(out, sh.section(_getindex(xc, 1), T, _getindex(dxc, 1), dT))
     return out
 end
 
@@ -268,7 +238,7 @@ function po_jacobian!(sh::Shooting, J::AbstractMatrix, x::AbstractVector, pars)
     xc = get_time_slices(sh, x)
 
     # jacobian of the flow
-    dflow = (_J, _x, _T) -> ForwardDiff.jacobian!(_J, z -> evolve(sh.flow, Val(:SerialTimeSol), z, pars, _T).u, _x)
+    dflow = (_J, _x, _T) -> monodromy_matrix!(_J, sh.flow, _x, pars, _T)
 
     # put the matrices by blocks
     In = LA.I(N)
@@ -301,44 +271,40 @@ function po_residual!(pb::Shooting, out, x, p)
     out
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+@inline __get_index_for_record_shooting(sol::Vector, i::Int) = sol[i]
+@inline __get_index_for_record_shooting(sol::RecursiveArrayTools.VectorOfArray, i::Int) = sol.u[i]
+@inline __get_index_for_record_shooting(sol::SciMLBase.EnsembleSolution, i::Int) = sol.u[i]
+
 """
 $(TYPEDSIGNATURES)
 
 Compute the full periodic orbit associated to `x`. Mainly for plotting purposes.
 """
 function get_periodic_orbit(sh::Shooting, x::AbstractVector, pars; kode...)
-    T = getperiod(sh, x)
+    interp = get_po_solution(sh, x, pars; kode...)
+    sol_ode = getx(interp).sol
+    times = __get_index_for_record_shooting(sol_ode, 1).t
+    us = RecursiveArrayTools.VectorOfArray(__get_index_for_record_shooting(sol_ode, 1).u)
     M = get_mesh_size(sh)
-    N = div(length(x) - 1, M)
-    xv = @view x[begin:end-1]
-    xc = reshape(xv, N, M)
-    _get_shooting_solution(sh, xc, T, pars; kode...)
+    for ii in 2:M
+        append!(times, __get_index_for_record_shooting(sol_ode, ii).t .+ times[end])
+        append!(us.u, __get_index_for_record_shooting(sol_ode, ii).u)
+    end
+    return BVPSolution(t = times, u = us)
 end
 get_periodic_orbit(sh::Shooting, x::AbstractVector, p::Real; kode...) = get_periodic_orbit(sh, x, setparam(sh, p); kode...)
 
-function _get_shooting_solution(sh::Shooting, xc::AbstractMatrix, T, pars;kode...)
-    M = get_mesh_size(sh)
-    if ~isparallel(sh)
-        sol = RecursiveArrayTools.VectorOfArray([evolve(sh.flow, Val(:Full), xc[:, ii], pars, sh.ds[ii] * T; kode...) for ii in 1:M])
-    else # threaded version
-        sol = evolve(sh.flow, Val(:Full), xc, pars, sh.ds .* T; kode...)
-    end
-    time = sol.u[1].t
-    u = RecursiveArrayTools.VectorOfArray(sol.u[1].u)
-    for ii in 2:M
-        append!(time, sol.u[ii].t .+ time[end])
-        append!(u.u, sol.u[ii].u)
-    end
-    return BVPSolution(t = time, u = u)
-end
-
-function get_po_solution(sh::Shooting, x, pars; kode...)
+function get_po_solution(sh::Shooting, x::AbstractVector, pars; kode...)
     T = getperiod(sh, x)
     M = get_mesh_size(sh)
     N = div(length(x) - 1, M)
     xv = @view x[begin:end-1]
     xc = reshape(xv, N, M)
+    return _get_shooting_solution(sh, xc, T, pars; kode...)
+end
 
+function _get_shooting_solution(sh::Shooting, xc::AbstractMatrix, T, pars; kode...)
+    M = get_mesh_size(sh)
     if ~isparallel(sh)
         sol_ode = [evolve(sh.flow, Val(:Full), xc[:, ii], pars, sh.ds[ii] * T; kode...) for ii in 1:M]
     else # threaded version
@@ -348,15 +314,15 @@ function get_po_solution(sh::Shooting, x, pars; kode...)
     return POInterpolation(sh, sol, pars)
 end
 
-function (sol::POInterpolation{ <: Shooting})(t)
-    T = sol.x.period
+function (interp::POInterpolation{ <: Shooting})(t)
+    T = getx(interp).period
     t = mod(t, T)
     t0 = zero(t)
-    M = get_mesh_size(sol.pb)
+    M = get_mesh_size(getprob(interp))
+    sol_ode = getx(interp).sol
     ii = 1
     while ii <= M
-        # TODO: it breaks for VoA! use getindex?
-        tspan = sol.x.sol[ii].prob.tspan
+        tspan = __get_index_for_record_shooting(sol_ode, ii).prob.tspan
         if t0 + tspan[1] <= t <= t0 + tspan[2]
             break
         else
@@ -364,7 +330,7 @@ function (sol::POInterpolation{ <: Shooting})(t)
             ii += 1
         end
     end
-    sol.x.sol[ii](t - t0)
+    __get_index_for_record_shooting(sol_ode, ii)(t - t0)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # functions needed for Branch switching from Hopf bifurcation point

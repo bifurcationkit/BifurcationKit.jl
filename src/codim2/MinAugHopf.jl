@@ -13,8 +13,9 @@ function hopf_point(br::AbstractBranchResult, index::Int)
     return BorderedArray(_copy(saved_solution(specialpoint.x)), [p, ω] )
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# this function encodes the functional
-hopf_ma_test(𝐇, J, a, b, J22, _zero, n, ω::𝒯) where {𝒯} = 𝐇.linbdsolver(J, a, b, J22, _zero, n; shift = Complex{𝒯}(0, -ω))
+# this function encodes the functional in the case where the Mass matrix is I, passed as ::Nothing
+hopf_ma_test(𝐇, M, J, a, b, J22, _zero, n, ω::𝒯) where {𝒯} = _hopf_ma_test(𝐇.linbdsolver, M, J, a, b, J22, _zero, n, Complex{𝒯}(0, -ω))
+_hopf_ma_test(linbdsolver, ::IdentityOperator, J, a, b, J22, _zero, n, a₀ ) = linbdsolver(ShiftedOperator(;J, a₀), a, b, J22, _zero, n)
 
 function (𝐇::HopfMinimallyAugmentedFormulation)(x, p::𝒯, ω::𝒯, params) where 𝒯
     # These are the equations of the minimally augmented (MA) formulation of the 
@@ -23,21 +24,21 @@ function (𝐇::HopfMinimallyAugmentedFormulation)(x, p::𝒯, ω::𝒯, params)
     # - x guess for the point at which the jacobian has a purely imaginary eigenvalue
     # - p guess for the parameter for which the jacobian has a purely imaginary eigenvalue
     # The jacobian of the MA problem is solved with a BLS method
-    # ┌         ┐┌  ┐   ┌ ┐
-    # │ J-iω  a ││v │ = │0│
-    # │  b    0 ││σ1│   │1│
-    # └         ┘└  ┘   └ ┘
+    # ┌             ┐┌  ┐   ┌ ┐
+    # │ J-iω⋅M  M⋅a ││v │ = │0│
+    # │  M⋅b      0 ││σ1│   │1│
+    # └             ┘└  ┘   └ ┘
     # In the notations of Govaerts 2000, a = w, b = v
-    # Thus, b should be a null vector of J - iω
-    #       a should be a null vector of J'+ iω
-    a = 𝐇.a
-    b = 𝐇.b
+    # Thus, b should be a null vector of J - iω⋅M
+    #       a should be a null vector of J'+ iω⋅M'
+    (;a, b) = 𝐇
     # update parameter
     par = set(params, getlens(𝐇), p)
-    # we solve (J - iω)⋅v + a σ1 = 0 with <b, v> = 1
+    # we solve (J - iω)⋅v + M⋅a σ1 = 0 with <M⋅b, v> = 1
     # note that the shift argument only affect J in this call:
     J = jacobian(𝐇.prob_vf, x, par)
-    _, σ1, cv, = hopf_ma_test(𝐇, J, a, b, zero(𝒯), 𝐇.zero, one(𝒯), ω)
+    M = getmassmatrix(𝐇.prob_vf, x, par)
+    _, σ1, cv, = hopf_ma_test(𝐇, M, J, a, b, zero(𝒯), 𝐇.zero, one(𝒯), ω)
     ~cv && @debug "[Hopf residual] Linear solver for (J-iω) did not converge."
     return residual(𝐇.prob_vf, x, par), real(σ1), imag(σ1)
 end
@@ -45,38 +46,81 @@ end
 """
 $(TYPEDSIGNATURES)
 
-Compute the solution of 
+Compute the solution (v, σ) of 
 
 ```
-┌                ┐ ┌  ┐   ┌   ┐
-│ J - iω    𝐇.a  │ │v │ = │ 0 │
-│  𝐇.b'      0   │ │σ │   │ 1 │
-└                ┘ └  ┘   └   ┘
+┌                    ┐ ┌  ┐   ┌   ┐
+│ J - iω⋅M    M⋅𝐇.a  │ │v │ = │ 0 │
+│  (M⋅𝐇.b)'     0    │ │σ │   │ 1 │
+└                    ┘ └  ┘   └   ┘
 ```
 
-and the same for the adjoint system.
+and the same for the adjoint system with solution (w, τ).
 """
-function _compute_bordered_vectors(𝐇::HopfMinimallyAugmentedFormulation, J_at_xp, JAd_at_xp, ω)
-    return __compute_bordered_vectors(𝐇.linbdsolver,
+function _compute_bordered_vectors(𝐇::HopfMinimallyAugmentedFormulation, M, M★, J, J★, ω)
+    return __compute_bordered_vectors_hopf(𝐇.linbdsolver,
                                       𝐇.linbdsolverAdjoint,
-                                      J_at_xp,
-                                      JAd_at_xp,
+                                      M,
+                                      M★,
+                                      J,
+                                      J★,
                                       ω,
                                       𝐇.a,
                                       𝐇.b,
                                       𝐇.zero)
 end
 
-function __compute_bordered_vectors(linbdsolver, linbdsolver_adjoint, J_at_xp, JAd_at_xp, ω::𝒯, a, b, _zero) where {𝒯}
-     # we solve (J-iω)v + a σ1 = 0 with <b, v> = 1
-    v, _, cv, itv = linbdsolver(J_at_xp, a, b, zero(𝒯), _zero, one(𝒯); shift = Complex{𝒯}(0, -ω))
-    ~cv && @debug "Bordered linear solver for (J-iω) did not converge."
+"""
+$(TYPEDSIGNATURES)
 
-    # we solve (J+iω)'w + b σ1 = 0 with <a, w> = 1
-    w, _, cv, itw = linbdsolver_adjoint(JAd_at_xp, b, a, zero(𝒯), _zero, one(𝒯); shift = Complex{𝒯}(0, ω))
-    ~cv && @debug "Bordered linear solver for (J+iω)' did not converge."
+Compute the bordered vectors `v`, `w` of the shifted jacobian of the vector field at a Hopf point, used in the minimally augmented (MA) formulation. More precisely, we solve the bordered linear systems
 
-    return (; v, w, itv, itw)
+```math
+\\begin{pmatrix}
+J - i\\omega M & M\\cdot a \\\\
+(M\\cdot b)^T & 0
+\\end{pmatrix}
+\\begin{pmatrix} v \\\\ \\sigma_1 \\end{pmatrix} =
+\\begin{pmatrix} 0 \\\\ 1 \\end{pmatrix}
+```
+
+and
+
+```math
+\\begin{pmatrix}
+J^T + i\\omega M^T & M\\cdot b \\\\
+(M\\cdot a)^T & 0
+\\end{pmatrix}
+\\begin{pmatrix} w \\\\ \\sigma_2 \\end{pmatrix} =
+\\begin{pmatrix} 0 \\\\ 1 \\end{pmatrix}
+```
+
+so that `v` (resp. `w`) is a right (resp. left) null vector of `J - iω⋅M` (resp. `J' + iω⋅M'`), the last row enforcing the orthogonality condition. When `M` is an `IdentityOperator`, the mass matrix is omitted and `a, b` are used directly for the bordering. The multipliers should satisfy `σ1 ≈ conj(σ2)`.
+
+# Arguments
+
+- `linbdsolver`, `linbdsolver_adjoint` bordered linear solvers used to invert the shifted bordered systems
+- `M`, `M★` mass matrix and its adjoint
+- `J`, `J★` jacobian of the vector field and its adjoint (or transpose)
+- `ω` Hopf frequency
+- `a`, `b` reference vectors used for the bordering: `b` should be close to a **right** null vector of `J - iω⋅M` (the critical eigenvector) while `a` should be close to a **left** one, *i.e.* a null vector of the adjoint `J' + iω⋅M'`; both are updated along the continuation, see [`HopfMAProblem`](@ref)
+- `_zero_vector` a zero vector of the appropriate type
+
+# Output
+
+Returns a NamedTuple `(v, w, itv, itw, σ1, σ2)` where `itv` (resp. `itw`) is the number of iterations of the bordered linear solver and `σ1`, `σ2` are the multipliers of the two bordered systems.
+"""
+function __compute_bordered_vectors_hopf(linbdsolver, linbdsolver_adjoint, ::IdentityOperator, M★, J, J★, ω::𝒯, a, b, _zero_vector) where {𝒯}
+    v, σ1, cv, itv = linbdsolver(ShiftedOperator(J = J, a₀ = Complex{𝒯}(0, -ω) ), a, b, zero(𝒯), _zero_vector, one(𝒯))
+    # we solve (J-iωI)v + a σ1 = 0 with <b, v> = 1
+    ~cv && @debug "Bordered linear solver for (J-iωI) did not converge."
+
+    # we solve (J+iωI)'w + b σ2 = 0 with <a, w> = 1
+    # TODO: this generates a second F★ = factorize(SO★) whereas adjoint(F) would do!
+    w, σ2, cv, itw = linbdsolver_adjoint(ShiftedOperator(J = J★, a₀ = Complex{𝒯}(0, ω) ), b, a, zero(𝒯), _zero_vector, one(𝒯))
+    ~cv && @debug "Bordered linear solver for (J+iωI)' did not converge."
+    # we should have σ1 ≈ conj(σ2)
+    return (; v, w, itv, itw, σ1, σ2)
 end
 
 function _get_bordered_terms(𝐇::HopfMinimallyAugmentedFormulation, x, p::𝒯, ω::𝒯, par) where 𝒯
@@ -85,42 +129,38 @@ function _get_bordered_terms(𝐇::HopfMinimallyAugmentedFormulation, x, p::𝒯
     par0 = set(par, lens, p)
 
     # This avoids doing 3 times the possibly costly building of J(x, p)
-    J_at_xp = jacobian(𝐇.prob_vf, x, par0)
-    # Avoid computing J_at_xp twice in case 𝐇.Jadjoint is not provided
-    JAd_at_xp = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, par0) : transpose(J_at_xp)
+    J = jacobian(𝐇.prob_vf, x, par0)
+    M = getmassmatrix(𝐇.prob_vf, x, par0)
+    # Avoid computing J twice in case 𝐇.Jadjoint is not provided
+    J★ = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, par0) : transpose(J)
+    M★ = has_massmatrix_adjoint(𝐇.prob_vf) ? getmassmatrix_adjoint(𝐇.prob_vf, x, par0) : adjoint(M)
 
-    (; v, w, itv, itw) = _compute_bordered_vectors(𝐇, J_at_xp, JAd_at_xp, ω)
+    (; v, w, itv, itw, σ1, σ2) = _compute_bordered_vectors(𝐇, M, M★, J, J★, ω)
 
     δ = getdelta(𝐇.prob_vf)
-    ϵ1 = ϵ2 = ϵ3 = 𝒯(δ)
-    ################### computation of σx σp ####################
-    # TODO!! This is only finite differences
-    # we can probably use R01 and R11
-    dₚF   = (residual(𝐇.prob_vf, x, set(par, lens, p + ϵ1)) -
-             residual(𝐇.prob_vf, x, set(par, lens, p - ϵ1))) / 𝒯(2ϵ1)
-    dₚJv = (apply(jacobian(𝐇.prob_vf, x, set(par, lens, p + ϵ3)), v) -
-            apply(jacobian(𝐇.prob_vf, x, set(par, lens, p - ϵ3)), v)) / 𝒯(2ϵ3)
+    ϵ2 = ϵₚ = 𝒯(δ)
+    ################### computation of σω σp ####################
+    dₚF  = R01(𝐇.prob_vf, x, set(par, lens, p))
+    dₚJv = R11(𝐇.prob_vf, x, set(par, lens, p), v)
     σₚ = -VI.inner(w, dₚJv)
-
-    # case of sigma_omega
-    # σω = dot(w, Complex{T}(0, 1) * v)
-    σω = Complex{𝒯}(0, 1) * VI.inner(w, v)
-
-    return (;J_at_xp, JAd_at_xp, dₚF, σₚ, δ, ϵ2, v, w, par0, itv, itw, σω)
+    if is_mass_matrix_constant(𝐇.prob_vf) == false
+        σₚ += _dₚσ_mass(𝐇.prob_vf, x, par0, 𝐇.a, 𝐇.b, v, w, σ1, σ2, ω)
+    end
+    σω = Complex{𝒯}(0, 1) * dot_with_mass(w, M, v)
+    return (;J_at_xp = J, JAd_at_xp = J★, dₚF, σₚ, δ, ϵ2, v, w, par0, itv, itw, σω, M, σ1, σ2)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# since this is matrix based, it requires X to ba an AbstractVector
 function jacobian(pdpb::HopfMAProblem{Tprob, MinAugMatrixBased}, X::AbstractVector{𝒯}, par) where {Tprob, 𝒯}
     𝐇 = get_formulation(pdpb)
     x = @view X[begin:end-2]
     p = X[end-1]
     ω = X[end]
 
-    (;J_at_xp, JAd_at_xp, dₚF, σₚ, ϵ2, v, w, par0, σω) = _get_bordered_terms(𝐇, x, p, ω, par)
+    (;J_at_xp, JAd_at_xp, dₚF, σₚ, ϵ2, v, w, par0, σω, σ1, σ2) = _get_bordered_terms(𝐇, x, p, ω, par)
 
     cw = conj(w)
     vr = real(v); vi = imag(v)
-    # TODO: this is R20
+    # this is not R20, there is a transpose
     u1r = apply_jacobian(𝐇.prob_vf, x + ϵ2 * vr, par0, cw, true)
     u1i = apply_jacobian(𝐇.prob_vf, x + ϵ2 * vi, par0, cw, true)
     u2 = apply(JAd_at_xp,  cw)
@@ -128,11 +168,40 @@ function jacobian(pdpb::HopfMAProblem{Tprob, MinAugMatrixBased}, X::AbstractVect
     σxv2i = @. -(u1i - u2) / ϵ2
     σₓ = @. σxv2r + Complex{𝒯}(0, 1) * σxv2i
 
+    if is_mass_matrix_constant(𝐇.prob_vf) == false
+        # nonconstant mass matrix contribution ∇_x σ1 to the state row of σₓ
+        σₓ .+= _dₓσ_mass(𝐇.prob_vf, x, par0, 𝐇.a, 𝐇.b, v, w, σ1, σ2, ω)
+    end
+
     Jhopf = hcat(J_at_xp, dₚF, VI.zerovector(dₚF))
     Jhopf = vcat(Jhopf, vcat(real(σₓ), real(σₚ), real(σω))')
     Jhopf = vcat(Jhopf, vcat(imag(σₓ), imag(σₚ), imag(σω))')
+    return Jhopf
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# contribution of a nonconstant mass matrix M(x, p) to ∂σ1. The border scalar solves
+#     (J  - iωM )v + M a σ1 = 0,   <M b, v> = 1
+#     (J' + iωM')w + M b σ2 = 0,   <M a, w> = 1
+# Differentiating σ1 with respect to the state gives
+#     ∇_x σ1 = iω ∇_x⟨w,Mv⟩ - σ1 ∇_x⟨w,Ma⟩ - conj(σ2) conj.(∇_x⟨v,Mb⟩)
+# the δJ term -<w, δJ v> being handled separately. The derivatives of
+# `⟨w, M(x, p) v⟩` are provided by `∇_x_mass_matrix` / `R01_mass_matrix` (the
+# former can be user provided, see `MassFunction`).
+
+# Returns the vector ∇_x σ1 restricted to the mass contribution.
+function _dₓσ_mass(prob_vf, x, par0, a, b, v, w, σ1, σ2, ω)
+    return Complex{typeof(ω)}(0, 1) * ω * ∇_x_mass_matrix(prob_vf, x, par0, v, w) -
+                                     σ1 * ∇_x_mass_matrix(prob_vf, x, par0, a, w) -
+                         conj(σ2) * conj.(∇_x_mass_matrix(prob_vf, x, par0, b, v))
+end
+
+# parameter direction: σₚ stores the plain ∂_pσ1 (no conjugation).
+function _dₚσ_mass(prob_vf, x, par0, a, b, v, w, σ1, σ2, ω)
+    return Complex{typeof(ω)}(0, 1) * ω * R01_mass_matrix(prob_vf, x, par0, v, w) -
+                                     σ1 * R01_mass_matrix(prob_vf, x, par0, a, w) -
+                          conj(σ2) * conj(R01_mass_matrix(prob_vf, x, par0, b, v))
+end
+
 # Struct to invert the jacobian of the Hopf MA problem.
 struct HopfLinearSolverMinAug <: AbstractLinearSolver; end
 
@@ -145,19 +214,20 @@ function _hopf_MA_linear_solver(x, p::𝒯, ω::𝒯, 𝐇::HopfMinimallyAugment
     # The Jacobian J of the vector field is expressed at (x, p)
     # the jacobian expression Jhopf of the hopf problem is
     #           ┌             ┐
-    #  Jhopf =  │  J  dpF   0 │
+    #  Jhopf =  │  J  dₚF   0 │
     #           │ σx   σp  σω │
     #           └             ┘
     ########## Resolution of the bordered linear system ########
-    # J * dX      + dpF * dp           = du => dX = x1 - dp * x2
+    # solve for x1, x2: J⋅x1 = du and J⋅x2 = dₚF
+    # J⋅dX      + dₚF⋅dp           = du => dX = x1 - dp⋅x2
     # The second equation
-    #    <σx, dX> +  σp * dp + σω * dω = du[end-1:end]
+    #    <σx, dX> +  σp⋅dp + σω⋅dω = du[end-1:end]
     # thus becomes
-    #   (σp - <σx, x2>) * dp + σω * dω = du[end-1:end] - <σx, x1>
+    #   (σp - <σx, x2>)⋅dp + σω⋅dω = du[end-1:end] - <σx, x1>
     # This 2 x 2 system is then solved to get (dp, dω)
     ################### inversion of Jhopf ####################
-
-    (;J_at_xp, JAd_at_xp, dₚF, σₚ, δ, ϵ2, v, w, par0, itv, itw, σω) = _get_bordered_terms(𝐇, x, p, ω, par)
+    (;J_at_xp, JAd_at_xp, dₚF, σₚ, ϵ2, v, w, par0, itv, itw, σω, σ1, σ2) = _get_bordered_terms(𝐇, x, p, ω, par)
+    # we should have σ1 ≈ conj(σ2)
 
     # we solve J⋅x1 = duu and J⋅x2 = dₚF
     x1, x2, cv, (it1, it2) = 𝐇.linsolver(J_at_xp, duu, dₚF)
@@ -166,25 +236,38 @@ function _hopf_MA_linear_solver(x, p::𝒯, ω::𝒯, 𝐇::HopfMinimallyAugment
     # the case of ∂ₓσ is a bit more involved
     # we first need to compute the value of ∂ₓσ written σx
     σx = similar(x, Complex{𝒯})
+    # σ_i := -⟨w, ∂_i(dF·v)⟩ = -⟨w, d²F[v, e_i]⟩.
+    # σ = -(d²F[v, ·])^* w
+    # ⟨σ, ξ⟩ = -⟨w, d²F[v, ξ]⟩.
 
     if 𝐇.usehessian == false || has_hessian(𝐇) == false
-        cw = conj(w)
-        vr = real(v); vi = imag(v)
+        # finite differences version
+        # (J(x+εv)ᵀ w - J(x)ᵀ w)/ε  =  (d²F[v,·])^* w  =  -σx
+        cw = conj(w); vr = real(v); vi = imag(v)
         # apply jacobian adjoint
         u1r = apply_jacobian(𝐇.prob_vf, x + ϵ2 * vr, par0, cw, true)
         u1i = apply_jacobian(𝐇.prob_vf, x + ϵ2 * vi, par0, cw, true)
         u2 = apply(JAd_at_xp,  cw)
         σxv2r = @. -(u1r - u2) / ϵ2
         σxv2i = @. -(u1i - u2) / ϵ2
+
         σx = @. σxv2r + Complex{𝒯}(0, 1) * σxv2i
 
         σxx1 = VI.inner(σx, x1)
         σxx2 = VI.inner(σx, x2)
     else
+        # ∂_ξσ1 = -⟨w, d²F[ξ,v]⟩ + iωM⟨w,(∂_ξM)v⟩ - σ1⟨w,(∂_ξM)a⟩ - σ2⟨(∂_ξM)b, v⟩
+        # σ_i = -⟨w, ∂_i(dF·v)⟩ = -⟨w, d²F[v, e_i]⟩
+        # hence ⟨σx, ξ⟩ = -⟨w, d²F[v, ξ]⟩ for ξ = x1, x2
         d2Fv = d2F(𝐇.prob_vf, x, par0, v, x1)
         σxx1 = -conj(VI.inner(w, d2Fv))
         d2Fv = d2F(𝐇.prob_vf, x, par0, v, x2)
         σxx2 = -conj(VI.inner(w, d2Fv))
+    end
+    if is_mass_matrix_constant(𝐇.prob_vf) == false
+        σx_mass = _dₓσ_mass(𝐇.prob_vf, x, par0, 𝐇.a, 𝐇.b, v, w, σ1, σ2, ω)
+        σxx1 += VI.inner(σx_mass, x1)
+        σxx2 += VI.inner(σx_mass, x2)
     end
     # We need to be careful here because the dot produces conjugates. 
     # Hence the + dot(σx, x2) and + imag(dot(σx, x1) and not the opposite
@@ -197,12 +280,12 @@ function _hopf_MA_linear_solver(x, p::𝒯, ω::𝒯, 𝐇::HopfMinimallyAugment
     return x1 .- dp .* x2, dp, dω, true, it1 + it2 + sum(itv) + sum(itw)
 end
 
-function (::HopfLinearSolverMinAug)(Jhopf, du::BorderedArray{vectype, 𝒯}; kwargs...)  where {vectype, 𝒯}
+function (::HopfLinearSolverMinAug)(Jhopf::MAJacobian, du::BorderedArray{vectype, 𝒯}; kwargs...)  where {vectype, 𝒯}
     # kwargs is used by AbstractLinearSolver
     out = _hopf_MA_linear_solver((Jhopf.x).u, #!! TODO !! This seems TU
                 (Jhopf.x).p[1],
                 (Jhopf.x).p[2],
-                Jhopf.pbma,
+                Jhopf.prob,
                 Jhopf.params,
                 du.u, du.p[1], du.p[2])
     return BorderedArray{vectype, 𝒯}(out[1], [out[2], out[3]]), out[4], out[5]
@@ -229,10 +312,10 @@ $(TYPEDSIGNATURES)
 
 This function turns an initial guess for a Hopf point into a solution to the Hopf problem based on a Minimally Augmented formulation. The arguments are as follows
 - `prob::AbstractBifurcationProblem` where `p` is a set of parameters.
-- `hopfpointguess` initial guess (x_0, p_0) for the Hopf point. It should a `BorderedArray` as returned by the function `HopfPoint`.
+- `hopfpointguess` initial guess (x_0, p_0) for the Hopf point. It should a `BorderedArray` as returned by the function `hopf_point`.
 - `par` parameters used for the vector field
-- `eigenvec` guess for the  iω eigenvector
-- `eigenvec_ad` guess for the -iω eigenvector
+- `eigenvec` guess for the  iωM eigenvector
+- `eigenvec_ad` guess for the -iωM eigenvector
 - `options::NewtonPar` options for the Newton-Krylov algorithm, see [`NewtonPar`](@ref).
 
 # Optional arguments:
@@ -243,84 +326,93 @@ This function turns an initial guess for a Hopf point into a solution to the Hop
 # Simplified call:
 Simplified call to refine an initial guess for a Hopf point. More precisely, the call is as follows
 
-    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = br.contparams.newton_options, kwargs...)
+    newton_hopf(br::AbstractBranchResult, ind_hopf::Int; normN = norm, options = get_newton_options(br), kwargs...)
 
 The parameters / options are as usual except that you have to pass the branch `br` from the result of a call to `continuation` with detection of bifurcations enabled and `index` is the index of bifurcation point in `br` you want to refine. You can pass newton parameters different from the ones stored in `br` by using the argument `options`.
 
 !!! tip "Jacobian transpose"
-    The adjoint of the jacobian `J` is computed internally when `Jᵗ = nothing` by using `transpose(J)` which works fine when `J` is an `AbstractArray`. In this case, do not pass the jacobian adjoint like `Jᵗ = (x, p) -> transpose(d_xF(x, p))` otherwise the jacobian will be computed twice!
+    The adjoint of the jacobian `J` is computed internally when `Jᵗ = nothing` by using `transpose(J)` which works fine when `J` is an `AbstractArray`. In this case, do not pass the jacobian adjoint like `Jᵗ = (x, p) -> transpose(dₓF(x, p))` otherwise the jacobian will be computed twice!
 
 !!! tip "ODE problems"
     For ODE problems, it is more efficient to use the Matrix based Bordered Linear Solver passing the option `bdlinsolver = MatrixBLS()`
 """
 function newton_hopf(prob,
-            hopfpointguess::BorderedArray,
-            par,
-            eigenvec, eigenvec_ad,
-            options::NewtonPar;
-            normN = norm,
-            bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
-            usehessian = true,
-            kwargs...)
-    # we first need to update d2F and d3F for them to accept complex arguments
-
+                    guessₕ::BorderedArray,
+                    par,
+                    ζ, ζ★,
+                    options::NewtonPar;
+                    normN = norm,
+                    bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
+                    usehessian = true,
+                    jacobian_ma::AbstractJacobianType = AutoDiff(),
+                    kwargs...)
     𝐇 = HopfMinimallyAugmentedFormulation(
-        re_make(prob; params = par),
-        _copy(eigenvec_ad), # this is pb.a ≈ null space of (J - iω I)^*
-        _copy(eigenvec),    # this is pb.b ≈ null space of  J - iω I
-        options.linsolver,
-        # do not change linear solver if user provides it
-        @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
-        usehessian = usehessian)
-
-    prob_h = HopfMAProblem(𝐇, nothing, hopfpointguess, nothing, prob.plotSolution, prob.recordFromSolution)
-
-    # options for the Newton Solver
-    opt_hopf = @set options.linsolver = HopfLinearSolverMinAug()
-
-    # solve the hopf equations
+            re_make(prob; params = par),
+            _copy(ζ★), # this is pb.a ≈ null space of (J - iω M)^*
+            _copy(ζ),    # this is pb.b ≈ null space of  J - iω M
+            options.linsolver,
+            # do not change linear solver if user provides it
+            @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options.linsolver : bdlinsolver.solver);
+            usehessian)
+    prob_h, opt_hopf = _build_ma_problem(HopfMAProblem, 𝐇, jacobian_ma, guessₕ, nothing, plot_solution(prob), record_from_solution(prob), options, HopfLinearSolverMinAug())
     return solve(prob_h, Newton(), opt_hopf; normN, kwargs...)
+end
+
+# this version extracts the border vectors
+function newton_hopf(prob,
+                    guessₕ::BorderedArray,
+                    par,
+                    options::NewtonPar;
+                    nev = 10,
+                    start_with_eigen = false,
+                    bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
+                    bdlinsolver_adjoint = bdlinsolver,
+                    a = nothing,
+                    b = nothing,
+                    ζ = nothing,
+                    normN = norm,
+                    kwargs...)
+    xₕ = guessₕ.u
+    ω = guessₕ.p[2]
+    if start_with_eigen
+        ζ ./= normN(ζ)
+        ζ★ = conj.(ζ)
+        # computation of adjoint eigenvalue. Recall that b should be a null vector of J-iωM
+        λ = Complex(0, ω)
+
+        # jacobian at bifurcation point
+        L = jacobian(prob, xₕ, par)
+        Mass = getmassmatrix(prob, xₕ, par)
+
+        # computation of adjoint eigenvector
+        L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, xₕ, par)
+        ζ★, _ = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(options); nev)
+        ζ★ ./= dot_with_mass(ζ★, Mass, ζ)
+    else
+        (; ζ, ζad) = _init_hopf_vectors_minaug(prob, xₕ, par, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normN)
+        ζ★ = ζad
+    end
+    return newton_hopf(prob, guessₕ, par, ζ, ζ★, options; normN, bdlinsolver, kwargs...)
 end
 
 function newton_hopf(br::AbstractBranchResult, ind_hopf::Int;
             prob = getprob(br),
-            normN = norm,
-            options = br.contparams.newton_options,
-            verbose = true,
-            nev = br.contparams.nev,
-            start_with_eigen = false,
-            kwargs...)
-    hopfpointguess = hopf_point(br, ind_hopf)
-    ω = hopfpointguess.p[2]
+            options = get_newton_options(br),
+            kw...)
+    guessₕ = hopf_point(br, ind_hopf)
     bifpt = br.specialpoint[ind_hopf]
     options.verbose && println("--> Newton Hopf, the eigenvalue considered here is ", br.eig[bifpt.idx].eigenvals[bifpt.ind_ev])
-    @assert bifpt.idx == bifpt.step + 1 "Error, the bifurcation index does not refer to the correct step."
-    @assert ~isempty(br.eig[bifpt.idx].eigenvecs) "You must save the eigenvectors for this to work."
-    ζ = geteigenvector(options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
-    ζ ./= normN(ζ)
-    ζad = conj.(ζ)
-
-    if start_with_eigen
-        # computation of adjoint eigenvalue. Recall that b should be a null vector of J-iω
-        λ = Complex(0, ω)
-        p = bifpt.param
-        parbif = setparam(br, p)
-
-        # jacobian at bifurcation point
-        L = jacobian(prob, bifpt.x, parbif)
-
-        # computation of adjoint eigenvector
-        _Jt = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
-
-        ζstar, _ = get_adjoint_basis(_Jt, conj(λ), options.eigsolver; nev, verbose = false)
-        ζad .= ζstar ./ VI.inner(ζstar, ζ)
+    if !(bifpt.idx == bifpt.step + 1)
+        error("Error, the bifurcation index does not refer to the correct step.")
     end
-
-    # solve the hopf equations
-    return newton_hopf(prob, hopfpointguess, getparams(br), ζ, ζad, options; normN, kwargs...)
+    if isempty(br.eig[bifpt.idx].eigenvecs)
+        error("You must save the eigenvectors for this to work.")
+    end
+    ζ = geteigenvector(geteigensolver(options), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
+    return newton_hopf(prob, guessₕ, getparams(br), options; nev = getcontparams(br).nev, ζ, kw...)
 end
 
-function update!(𝐏𝐛::HopfMAProblem, iter, state)
+function update!(𝐏𝐛::HopfMAProblem, iter, state::ContState)
     # it is called to update the Minimally Augmented problem
     # by updating the vectors a, b
     # we first check that the continuation step was successful
@@ -341,17 +433,19 @@ function update!(𝐏𝐛::HopfMAProblem, iter, state)
     # expression of the jacobian
     x = getvec(zu, 𝐇) # fold point
     newpar = getparams(iter, state)
-    J_at_xp = jacobian(𝐇.prob_vf, x, newpar)
-    JAd_at_xp = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, newpar) : adjoint(J_at_xp)
+    J = jacobian(𝐇.prob_vf, x, newpar)
+    J★ = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, newpar) : adjoint(J)
+    M = getmassmatrix(𝐇.prob_vf, x, newpar)
+    M★ = has_massmatrix_adjoint(𝐇.prob_vf) ? getmassmatrix_adjoint(𝐇.prob_vf, x, newpar) : adjoint(M)
 
-    bd_vec = _compute_bordered_vectors(𝐇, J_at_xp, JAd_at_xp, ω)
+    bd_vec = _compute_bordered_vectors(𝐇, M, M★, J, J★, ω)
 
     𝐇.a .= bd_vec.w ./ 𝐇.norm(bd_vec.w)
     # do not normalize with dot(newb, 𝐇.a), it prevents from BT detection
     𝐇.b .= bd_vec.v ./ 𝐇.norm(bd_vec.v)
 
     # we stop continuation at Bogdanov-Takens points
-    threshBT = 100 * iter.contparams.newton_options.tol
+    threshBT = 100 * get_newton_options(getcontparams(iter)).tol
     # if the frequency is null, this is not a Hopf point, we halt the process
     isbt = abs(ω) < threshBT
 
@@ -400,9 +494,9 @@ codim 2 continuation of Hopf points. This function turns an initial guess for a 
 
 # Optional arguments:
 - `jacobian_ma = AutoDiff()`, how the linear system of the Hopf problem is solved. Can be `AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAug(), MinAugMatrixBased`.
-- `linsolve_adjoint` solver for (J+iω)^* ⋅sol = rhs
-- `bdlinsolver` bordered linear solver for the constraint equation with top-left block (J-iω). Required in the linear solver for the Minimally Augmented Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
-- `bdlinsolver_adjoint` bordered linear solver for the constraint equation with top-left block (J-iω)^*. Required in the linear solver for the Minimally Augmented Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
+- `linsolve_adjoint` solver for (J+iωM)^* ⋅sol = rhs
+- `bdlinsolver` bordered linear solver for the constraint equation with top-left block (J-iωM). Required in the linear solver for the Minimally Augmented Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
+- `bdlinsolver_adjoint` bordered linear solver for the constraint equation with top-left block (J-iωM)^*. Required in the linear solver for the Minimally Augmented Hopf functional. This option can be used to pass a dedicated linear solver for example with specific preconditioner.
 - `update_minaug_every_step` update vectors `a,b` in Minimally Formulation every `update_minaug_every_step` steps
 - `compute_eigen_elements = false` whether to compute eigenelements. If `options_cont.detect_event > 0`, it allows the detection of ZH, HH points.
 - `kwargs` keywords arguments to be passed to the regular [`continuation`](@ref)
@@ -430,7 +524,7 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
                 update_minaug_every_step = 1,
                 normC = norm,
 
-                linsolve_adjoint = options_cont.newton_options.linsolver,
+                linsolve_adjoint = get_newton_options(options_cont).linsolver,
                 bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                 bdlinsolver_adjoint::AbstractBorderedLinearSolver = bdlinsolver,
 
@@ -438,42 +532,33 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
                 compute_eigen_elements = false,
                 usehessian = true,
                 kind = HopfCont(),
-                massmatrix = LA.I,
                 record_from_solution = nothing,
                 kwargs...) where {Tb, vectype}
     lens1 == lens2 && error("Please choose 2 different parameters. You only passed $lens1")
-    lens1 != getlens(prob_vf) && error("lens1 must be the continuation parameter. You passed $lens1")
+    lens1 != getlens(prob_vf) && error("lens1 must be the continuation parameter. You passed $lens1. Perhaps you meant $lens2")
 
     # options for the Newton solver inherited from the ones provided by the user
-    options_newton = options_cont.newton_options
+    options_newton = get_newton_options(options_cont)
     # tolerance for detecting BT bifurcation and stopping continuation
     threshBT = 100options_newton.tol
 
     𝐇 = HopfMinimallyAugmentedFormulation(
         re_make(prob_vf; params = par),
-        _copy(eigenvec_ad), # this is a ≈ null space of (J - iω I)^*
-        _copy(eigenvec),    # this is b ≈ null space of  J - iω I
+        _copy(eigenvec_ad), # this is a ≈ null space of (J - iω M)^*
+        _copy(eigenvec),    # this is b ≈ null space of  J - iω M
         options_newton.linsolver,
         # do not change linear solver if user provides it
-        @set bdlinsolver.solver = (isnothing(bdlinsolver.solver) ? options_newton.linsolver : bdlinsolver.solver);
+        bdlinsolver;
         linsolve_adjoint = linsolve_adjoint,
         linbdsolve_adjoint = bdlinsolver_adjoint,
         usehessian,
-        massmatrix,
         _norm = normC,
         update_minaug_every_step
         )
 
     # jacobians for the Hopf problem
     record_hopf = RecordForHopf(record_from_solution, BifurcationKit.record_from_solution(prob_vf))
-    if jacobian_ma in (AutoDiff(), FiniteDifferencesMF(), FiniteDifferences(), MinAugMatrixBased())
-        hopfpointguess = vcat(hopfpointguess.u, hopfpointguess.p)
-        prob_hopf = HopfMAProblem(𝐇, jacobian_ma, hopfpointguess, lens2, prob_vf.plotSolution, record_hopf)
-        opt_hopf_cont = deepcopy(options_cont)
-    else
-        prob_hopf = HopfMAProblem(𝐇, nothing, hopfpointguess, lens2, prob_vf.plotSolution, record_hopf)
-        opt_hopf_cont = @set options_cont.newton_options.linsolver = HopfLinearSolverMinAug()
-    end
+    prob_hopf, opt_hopf_cont = _build_ma_problem(HopfMAProblem, 𝐇, jacobian_ma, hopfpointguess, lens2, plot_solution(prob_vf), record_hopf, options_cont, HopfLinearSolverMinAug())
 
     # current lyapunov coefficient
     eTb = eltype(Tb)
@@ -482,27 +567,27 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
     𝐇.GH = one(eTb)
 
     # eigen solver
-    eigsolver = HopfEig(getsolver(opt_hopf_cont.newton_options.eigsolver), prob_hopf)
+    eigsolver = HopfEig(getsolver(geteigensolver(opt_hopf_cont)), prob_hopf)
 
     # define event for detecting codim 2 bifurcations
     # couple it with user passed events
     event_user = get(kwargs, :event, nothing)
-    event_bif = ContinuousEvent(2, test_bt_gh, compute_eigen_elements, ("bt", "gh"), threshBT)
+    event_codim2 = ContinuousEvent(2, test_bt_gh_from_hopf, compute_eigen_elements, ("bt", "gh"), threshBT)
 
     if compute_eigen_elements #|| event_user == BifDetectEvent
-        if isnothing(event_user)
-            event = PairOfEvents(event_bif, BifDetectEvent)
+        event = if isnothing(event_user)
+            PairOfEvents(event_codim2, BifDetectEvent)
         else
-            event = SetOfEvents(event_bif, BifDetectEvent, event_user)
+            SetOfEvents(event_codim2, BifDetectEvent, event_user)
         end
         # careful here, we need to adjust the tolerance for stability to avoid
         # spurious ZH or HH bifurcations
-        @reset opt_hopf_cont.tol_stability = max(10opt_hopf_cont.newton_options.tol, opt_hopf_cont.tol_stability)
+        @reset opt_hopf_cont.tol_stability = max(10 * get_newton_options(opt_hopf_cont).tol, opt_hopf_cont.tol_stability)
     else
-        if isnothing(event_user)
-            event = event_bif
+        event = if isnothing(event_user)
+            event_codim2
         else
-            event = PairOfEvents(event_bif, event_user)
+            PairOfEvents(event_codim2, event_user)
         end
     end
 
@@ -512,22 +597,24 @@ function continuation_hopf(prob_vf, alg::AbstractContinuationAlgorithm,
                 (@set opt_hopf_cont.newton_options.eigsolver = eigsolver);
                 kwargs...,
                 kind,
-                linear_algo = BorderingBLS(solver = opt_hopf_cont.newton_options.linsolver, check_precision = false),
+                linear_algo = BorderingBLS(solver = get_newton_options(opt_hopf_cont).linsolver, check_precision = false),
                 normC,
                 finalise_solution = get(kwargs, :finalise_solution, finalise_default),
                 event
             )
-    @assert ~isnothing(br) "Empty branch!"
+    if isnothing(br)
+        error("Empty branch!")
+    end
     return _correct_event_labels(br)
 end
 
 function continuation_hopf(prob,
                         br::AbstractBranchResult, ind_hopf::Int64,
                         lens2::AllOpticTypes,
-                        options_cont::ContinuationPar = br.contparams;
+                        options_cont::ContinuationPar = getcontparams(br);
                         alg = getalg(br),
                         normC = norm,
-                        nev = br.contparams.nev,
+                        nev = getcontparams(br).nev,
                         start_with_eigen = false,
                         bdlinsolver::AbstractBorderedLinearSolver = MatrixBLS(),
                         bdlinsolver_adjoint = bdlinsolver,
@@ -538,50 +625,28 @@ function continuation_hopf(prob,
     ω = hopfpointguess.p[2]
     bifpt = br.specialpoint[ind_hopf]
 
-    # we put the problem back to the state it was
-    update!(prob, bifpt.x)
-
     p = bifpt.param
     parbif = setparam(br, p)
+    # we put the problem back to the state it was
+    restore_problem!(prob, bifpt.x, parbif)
 
     if start_with_eigen
         if ~haseigenvector(br)
             error("The branch contains no eigenvectors for the Hopf point.\nPlease provide one.")
         end
-        ζ = geteigenvector(br.contparams.newton_options.eigsolver, br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
+        ζ = geteigenvector(geteigensolver(br), br.eig[bifpt.idx].eigenvecs, bifpt.ind_ev)
         VI.scale!(ζ, 1 / normC(ζ))
-        ζad = conj.(ζ)
 
         # computation of adjoint eigenvalue
         λ = br.eig[bifpt.idx].eigenvals[bifpt.ind_ev]
-        # jacobian at bifurcation point
         L = jacobian(prob, bifpt.x, parbif)
-
-        # jacobian adjoint at bifurcation point
+        Mass = getmassmatrix(prob, bifpt.x, parbif)
         L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
 
-        ζ★, λ★ = get_adjoint_basis(L★, conj(λ), br.contparams.newton_options.eigsolver; nev, verbose = options_cont.newton_options.verbose)
-        VI.add!(ζad, ζ★, 1 / VI.inner(ζ★, ζ), 0)
+        ζ★, = _get_target_eigenvector_from_eigensolver(L★, conj(λ), geteigensolver(br); nev, verbose = get_newton_options(options_cont).verbose)
+        ζad = VI.scale(ζ★, 1 / dot_with_mass(ζ★, Mass, ζ))
     else
-        # we use a minimally augmented formulation to set the initial vectors
-        # we start with a vector similar to an eigenvector, we must ensure that
-        # it is complex valued
-        _u0 = getu0(getprob(br))
-        ζ = VI.scale(_copy(_u0), one(Complex{VI.scalartype(_u0)}))
-        a = isnothing(a) ? _randn(ζ) : a; VI.scale!(a, 1 / normC(a))
-        b = isnothing(b) ? _randn(ζ) : b; VI.scale!(b, 1 / normC(b))
-
-        L = jacobian(prob, bifpt.x, parbif)
-        L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, bifpt.x, parbif)
-
-        (; v, w, itv, itw) = __compute_bordered_vectors(bdlinsolver, bdlinsolver_adjoint, L, L★, ω, a, b, VI.zerovector(a))
-
-        @debug "RIGHT EIGENVECTORS" ω itv norminf(residual(prob, bifpt.x, parbif)) norminf(apply(L,v) - complex(0,ω)*v) norminf(apply(L,v) + complex(0,ω)*v)
-
-        @debug "LEFT  EIGENVECTORS" ω itw norminf(residual(prob, bifpt.x, parbif)) norminf(apply(L★, w) - complex(0,ω)*w) norminf(apply(L★,w) + complex(0,ω)*w)
-
-        ζad = VI.scale(w,  1 / normC(w))
-        ζ   = VI.scale(v,  1 / normC(v))
+        (; ζ, ζad) = _init_hopf_vectors_minaug(prob, bifpt.x, parbif, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
     end
 
     return continuation_hopf(getprob(br), alg,
@@ -595,7 +660,35 @@ function continuation_hopf(prob,
                     kwargs...)
 end
 
-function test_bt_gh(iter, state)
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+"""
+Compute the initial (right / left) eigenvectors `(ζ, ζad)` of the Hopf point
+using the minimally augmented formulation.
+"""
+function _init_hopf_vectors_minaug(prob, xₕ, parₕ, ω, bdlinsolver, bdlinsolver_adjoint, a, b, normC)
+    # we use a minimally augmented formulation to set the initial vectors
+    # we start with a vector similar to an eigenvector, we must ensure that
+    # it is complex valued
+    ζ = VI.scale(_copy(xₕ), one(Complex{VI.scalartype(xₕ)}))
+    a = isnothing(a) ? _randn(ζ) : a; VI.scale!(a, 1 / normC(a))
+    b = isnothing(b) ? _randn(ζ) : b; VI.scale!(b, 1 / normC(b))
+
+    L = jacobian(prob, xₕ, parₕ)
+    L★ = ~has_adjoint(prob) ? adjoint(L) : jacobian_adjoint(prob, xₕ, parₕ)
+    M = getmassmatrix(prob, xₕ, parₕ)
+    M★ = has_massmatrix_adjoint(prob) ? getmassmatrix_adjoint(prob, xₕ, parₕ) : adjoint(M)
+
+    (; v, w, itv, itw) = __compute_bordered_vectors_hopf(bdlinsolver, bdlinsolver_adjoint, M, M★, L, L★, ω, a, b, VI.zerovector(a))
+
+    @debug "RIGHT EIGENVECTORS" ω itv norminf(residual(prob, xₕ, parₕ)) norminf(apply(L,  v) - complex(0,ω)*apply(M, v)) norminf(apply(L, v) + complex(0,ω)*apply(M, v))
+    @debug "LEFT  EIGENVECTORS" ω itw norminf(residual(prob, xₕ, parₕ)) norminf(apply(L★, w) - complex(0,ω)*apply(M★,w)) norminf(apply(L★,w) + complex(0,ω)*apply(M★,w))
+
+    ζad = VI.scale(w,  1 / normC(w))
+    ζ   = VI.scale(v,  1 / normC(v))
+    return (; ζ, ζad)
+end
+
+function test_bt_gh_from_hopf(iter, state)
     𝐏𝐛 = getprob(iter)
     𝐇 = get_formulation(𝐏𝐛)
     𝒯 = eltype(𝐇)
@@ -606,10 +699,12 @@ function test_bt_gh(iter, state)
     # expression of the jacobian
     x = getvec(zu, 𝐇) # fold point
     newpar = getparams(iter, state)
-    J_at_xp = jacobian(𝐇.prob_vf, x, newpar)
-    JAd_at_xp = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, newpar) : transpose(J_at_xp)
+    L = jacobian(𝐇.prob_vf, x, newpar)
+    L★ = has_adjoint(𝐇) ? jacobian_adjoint(𝐇.prob_vf, x, newpar) : transpose(L)
+    Mass = getmassmatrix(𝐇.prob_vf, x, newpar)
+    Mass★ = has_massmatrix_adjoint(𝐇.prob_vf) ? getmassmatrix_adjoint(𝐇.prob_vf, x, newpar) : adjoint(Mass)
 
-    bd_vec = _compute_bordered_vectors(𝐇, J_at_xp, JAd_at_xp, ω)
+    bd_vec = _compute_bordered_vectors(𝐇, Mass, Mass★, L, L★, ω)
 
     # compute new b
     ζ = bd_vec.v
@@ -620,11 +715,10 @@ function test_bt_gh(iter, state)
 
     # test function for Bogdanov-Takens
     𝐇.BT = ω
-    ζ★ ./= VI.inner(ζ, ζ★)
+    ζ★ ./= dot_with_mass(ζ★, Mass, ζ)
     @debug "Hopf normal form computation"
     hp0 = Hopf(x, nothing, get_parameter(zu, 𝐇), ω, newpar, get_lenses(𝐏𝐛)[1], ζ, ζ★, (a = zero(Complex{𝒯}), b = zero(Complex{𝒯})), :hopf)
-    hp = __hopf_normal_form(𝐇.prob_vf, hp0, 𝐇.linsolver; verbose = false, autodiff = false) # TODO!! WE NEED A KWARGS here
-    # lyapunov coefficient
+    hp = __hopf_normal_form(𝐇.prob_vf, hp0, 𝐇.linsolver; L, Mass)
     𝐇.l1 = hp.nf.b
     # test for Bautin bifurcation.
     # If GH is too large, we take the previous value to avoid spurious detection
@@ -639,18 +733,20 @@ struct HopfEig{P, S} <: AbstractCodim2EigenSolver
     prob::P
 end
 
-function (eig::HopfEig)(Jma, nev; k...)
+function (eig::HopfEig)(Jma::MAJacobian, nev; k...)
     n = min(nev, length(getvec(Jma.x)))
     x = Jma.x.u     # hopf point
     p1, _ = Jma.x.p # first parameter
-    newpar = set(Jma.params, getlens(Jma.pbma), p1)
-    J = jacobian(Jma.pbma.prob_vf, x, newpar)
+    newpar = set(Jma.params, getlens(Jma.prob), p1)
+    J = jacobian(Jma.prob.prob_vf, x, newpar)
     eigenelts = eig.eigsolver(J, n; k...)
     return eigenelts
 end
 
 @views function (eig::HopfEig)(Jma::AbstractMatrix, nev; k...)
-    eigenelts = eig.eigsolver(Jma[begin:end-2, begin:end-2], nev; k...)
+    return eig.eigsolver(Jma[begin:end-2, begin:end-2], nev; k...)
 end
 
 geteigenvector(eig::HopfEig, vectors, i::Int) = geteigenvector(eig.eigsolver, vectors, i)
+
+get_bifurcation_type(it::ContIterable, state, status::Symbol, interval::Tuple{T, T}, eig::HopfEig) where {T} = get_bifurcation_type(it, state, status, interval, eig.eigsolver) # allows hopf=>ns

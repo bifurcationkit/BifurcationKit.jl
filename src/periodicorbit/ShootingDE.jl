@@ -10,7 +10,7 @@ function get_vector_field(odeprob::Union{ODEProblem, DAEProblem})
 end
 get_vector_field(pb::EnsembleProblem) = get_vector_field(pb.prob)
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-###                                     STANDARD SHOOTING
+#                                     STANDARD SHOOTING
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 _sync_jacobian!(sh) = @reset sh.flow.jacobian = sh.jacobian
 
@@ -83,7 +83,7 @@ function Shooting(prob1::ODEType, alg1, prob2::ODEType, alg2, centers::AbstractV
     _sync_jacobian!(sh)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-###                                     POINCARE SHOOTING
+#                                     POINCARE SHOOTING
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function PoincareShooting(prob::ODEProblem,
                                  alg,
@@ -130,7 +130,7 @@ function PoincareShooting(M::Int,
                             kwargs...)
     kwargsSh = [k for k in kwargs if first(k) ∈ fieldnames(PoincareShooting)]
     kwargsDE = setdiff(kwargs, kwargsSh)
-    return PoincareShooting(;
+    psh = PoincareShooting(;
                 M = M,
                 flow = (par = par, prob = prob, alg = alg, kwargs = kwargsDE),
                 kwargsSh...,
@@ -229,9 +229,10 @@ $(TYPEDSIGNATURES)
 Generate a guess and a periodic orbit problem from a solution.
 
 ## Arguments
-- `bifprob` a bifurcation problem to provide the vector field
+- `shooting` a [`Shooting`](@ref) discretization
+- `prob_bif` a bifurcation problem to provide the vector field
 - `prob_de::ODEProblem` associated to `sol`
-- `sol` basically an `ODEProblem` or a function `t -> sol(t)`
+- `sol` an `AbstractTimeseriesSolution` (e.g. the output of `solve` on an `ODEProblem`)
 - `optimal_period = true` optimizes the period
 - `tspan::Tuple` estimate of the period of the periodic orbit
 - `alg` algorithm for solving the Cauchy problem
@@ -282,7 +283,6 @@ function generate_ci_problem(shooting::Shooting,
         probsh = Shooting(prob_de, alg, prob_mono, alg, centers; 
         sh_kw...,
         ksh...)
-        @info has_mono_DE(probsh.flow)
     end
     
     if ~use_bordered_array
@@ -290,7 +290,7 @@ function generate_ci_problem(shooting::Shooting,
         cish = reduce(vcat, centers)
         cish = vcat(cish, tspan[2]-tspan[1])
     else
-        cish = BorderedArray(VectorOfArray(deepcopy(centers)), tspan[2]-tspan[1])
+        cish = BorderedArray(RecursiveArrayTools.VectorOfArray(deepcopy(centers)), tspan[2]-tspan[1])
     end
     
     return probsh, cish

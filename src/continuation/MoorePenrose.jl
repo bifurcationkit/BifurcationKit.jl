@@ -1,10 +1,10 @@
-@enum MoorePenroseLS direct=1 pInv=2 iterative=3
+@enum MoorePenroseLS direct=1 pInv=2 iterative=3 # TODO: use type instead
 
 """
 $(TYPEDEF)
 
 Moore-Penrose continuation algorithm.
-The predictor uses the tangent from `tangent` (default `PALC()`).
+The tangent used by the predictor is computed by `predictor` (default `PALC()`).
 The corrector solves the extended system `(F(x,p)=0, τ⋅(x-x₀,p-p₀)=0)` using a Moore-Penrose inverse.
 
 Available linear solvers for `method`:
@@ -14,7 +14,7 @@ Available linear solvers for `method`:
 
 # Constructors
 
-`MoorePenrose(;tangent = PALC(), method = direct, ls = nothing)`
+`MoorePenrose(;predictor = PALC(), method = direct, ls = nothing)`
 
 # Internal fields
 
@@ -32,7 +32,9 @@ end
 internal_adaptation!(alg::MoorePenrose, swch::Bool) = internal_adaptation!(alg.predictor, swch)
 @inline getdot(alg::MoorePenrose) = getdot(alg.predictor)
 @inline getθ(alg::MoorePenrose) = getθ(alg.predictor)
-get_bordered_linsolver(alg::MoorePenrose) = alg.ls
+function get_bordered_linsolver(alg::MoorePenrose) # this is essentially for tangent prediction
+    return  alg.ls isa AbstractBorderedLinearSolver ? alg.ls : get_bordered_linsolver(alg.predictor)
+end
 
 _shortname(alg::MoorePenrose) = "MoorePenrose ($(_shortname(alg.predictor)))"
 
@@ -77,7 +79,7 @@ function update(alg_mp::MoorePenrose,
 
     if Tla == Nothing && alg.method != iterative
         if hasproperty(alg.ls, :solver) && isnothing(alg.ls.solver)
-            return @set alg.ls.solver = contParams.newton_options.linsolver
+            return @set alg.ls.solver = get_newton_options(contParams).linsolver
         end
     end
     if Tla != Nothing && alg.method == iterative
@@ -107,13 +109,13 @@ update_predictor!(state::AbstractContinuationState,
 # corrector based on natural formulation
 function corrector!(state::AbstractContinuationState,
                     it::AbstractContinuationIterable,
-                    algo::MoorePenrose;
+                    ::MoorePenrose;
                     kwargs...)
-    if state.z_pred.p <= it.contparams.p_min || state.z_pred.p >= it.contparams.p_max
+    if state.z_pred.p <= getcontparams(it).p_min || state.z_pred.p >= getcontparams(it).p_max
         state.z_pred.p = clamp_predp(state.z_pred.p, it)
         return corrector!(state, it, Natural(); kwargs...)
     end
-    sol = newton_moore_penrose(it, state, getdot(algo); normN = it.normC, callback = it.callback_newton, kwargs...)
+    sol = newton_moore_penrose(it, state; normN = it.normC, callback = it.callback_newton, kwargs...)
 
     # update fields
     _update_field_but_not_solution!(state, sol)
@@ -127,14 +129,12 @@ function corrector!(state::AbstractContinuationState,
 end
 
 function newton_moore_penrose(iter::AbstractContinuationIterable,
-                             state::AbstractContinuationState, 
-                             dotθ;
+                             state::AbstractContinuationState;
                              normN = norm,
                              callback = cb_default,
                              kwargs...)
     prob = getprob(iter)
     par = getparams(prob)
-    ϵ = getdelta(prob)
     paramlens = getlens(iter)
     contparams = getcontparams(iter)
     𝒯 = eltype(iter)
@@ -146,20 +146,15 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
     τ0 = state.τ
     z_pred = state.z_pred
 
-    (;tol, max_iterations, verbose) = contparams.newton_options
+    (;tol, max_iterations, verbose) = get_newton_options(contparams)
     (;p_min, p_max) = contparams
     linsolver = alg.ls
 
     # initialise variables
     x = _copy(z_pred.u)
     p = z_pred.p
-    x_pred = _copy(x)
     res_f = residual(prob, x, set(par, paramlens, p))
-
-    dX = _copy(res_f) # copy(res_f)
-    # dFdp = (F(x, p + ϵ) - res_f) / ϵ
-    dFdp = _copy(residual(prob, x, set(par, paramlens, p + ϵ)))
-    minus!!(dFdp, res_f); VI.scale!(dFdp, one(𝒯) / ϵ)
+    dFdp = R01(FiniteDifferences(), prob, x, set(par, paramlens, p))
 
     res = normN(res_f)
     residuals = [res]
@@ -168,28 +163,28 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
     step = 0
 
     # total number of linear iterations
-    itlinear = 0
-    itlineartot = 0
+    itlinear = itlinear1 = itlineartot = 0
 
     verbose && print_nonlinear_step(step, res)
     line_step = true
 
     compute = callback((;x, res_f, residual = res, step, contparams, p, residuals, z0); fromNewton = false, kwargs...)
 
-    X = BorderedArray(x, p)
-    if linsolver isa AbstractIterativeLinearSolver || (method == iterative)
-        ϕ = _copy(τ0)
-        VI.scale!(ϕ,  one(𝒯) / norm(ϕ))
+    _static_cond_iterative = (linsolver isa AbstractIterativeLinearSolver) || (method === iterative)
+
+    ϕ = if _static_cond_iterative
+            ϕ1 = _copy(τ0)
+            VI.scale!(ϕ1,  one(𝒯) / norm(ϕ1))
+            ϕ1
+        else
+            nothing
     end
 
-    while (step < max_iterations) && (res > tol) && line_step && compute
+    while (step < max_iterations) && (res > tol) && line_step && _continues(compute)
         step += 1
-        # dFdp = (F(x, p + ϵ) - F(x, p)) / ϵ)
-        _copyto!(dFdp, residual(prob, x, set(par, paramlens, p + ϵ)))
-        dFdp = minus!!(dFdp, res_f); dFdp = VI.scale!!(dFdp, one(𝒯) / ϵ)
-
-        # compute jacobian
+        R01!(FiniteDifferences(), prob, dFdp, x, par, p)
         J = jacobian(prob, x, set(par, paramlens, p))
+
         if method === direct || method === pInv
             Jb = hcat(J, dFdp)
 
@@ -198,13 +193,13 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
                 ~flag && @debug "[MoorePenrose] Linear solver did not converge."
             else
                 # dx = pinv(Array(Jb)) * res_f #seems to work better than the following
-                dx = LinearAlgebra.pinv(Array(Jb)) * res_f
+                dx = LA.pinv(Array(Jb)) * res_f
                 flag = true
                 itlinear = 1
             end
             x .-= @view dx[begin:end-1]
             p -= dx[end]
-        else
+        elseif _static_cond_iterative
             @debug "Moore-Penrose Iterative"
             # A = hcat(J, dFdp); A = vcat(A, ϕ')
             # X .= X .- A \ vcat(res_f, 0)
@@ -214,25 +209,26 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
             x = minus!!(x, du)
             p -= dup
             verbose && print_nonlinear_step(step, nothing, itlinear1)
+        else
+            error("Moore-Penrose solvers are not well set")
         end
 
         p = clamp(p, p_min, p_max)
-        _copyto!(res_f, residual(prob, x, set(par, paramlens, p)))
+        residual!(prob, res_f, x, set(par, paramlens, p))
         res = normN(res_f)
 
-        if method === iterative
-            # compute jacobian
+        if _static_cond_iterative
             J = jacobian(prob, x, set(par, paramlens, p))
-            _copyto!(dFdp, residual(prob, x, set(par, paramlens, p + ϵ)))
-            dFdp = minus!!(dFdp, res_f); dFdp = VI.scale!!(dFdp, 1 / ϵ)
+            R01!(FiniteDifferences(), prob, dFdp, x, par, p, res_f)
             # A = hcat(J, dFdp); A = vcat(A, ϕ')
-            # ϕ .= A \ vcat(zero(x),1)
+            # ϕ .= A \ vcat(zero(x), 1)
             u, up, flag, itlinear2 = linsolver(J, dFdp, ϕ.u, ϕ.p, zero(x), one(𝒯), one(𝒯), one(𝒯)) # reminder: ξu, ξp
             ~flag && @debug "[MoorePenrose] Linear solver did not converge."
             ϕ.u .= u; ϕ.p = up
             # VI.scale!(ϕ,  one(𝒯) / norm(ϕ))
             itlinear = (itlinear1 .+ itlinear2)
         end
+        itlineartot += sum(itlinear)
         push!(residuals, res)
 
         verbose && print_nonlinear_step(step, res, itlinear)
@@ -241,7 +237,7 @@ function newton_moore_penrose(iter::AbstractContinuationIterable,
         compute = callback((;x, res_f, J, residual=res, step, itlinear, contparams, p, residuals, z0); fromNewton = false, kwargs...)
     end
     verbose && print_nonlinear_step(step, res, 0, true) # display last line of the table
-    flag = (residuals[end] < tol) & callback((;x, res_f, nothing, residual=res, step, contparams, p, residuals, z0); fromNewton = false, kwargs...)
+    flag = _converged(residuals[end] <= tol, callback((;x, res_f, nothing, residual=res, step, contparams, p, residuals, z0); fromNewton = false, kwargs...))
 
     return NonLinearSolution(BorderedArray(x, p),
                             prob,

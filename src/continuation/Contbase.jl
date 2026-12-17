@@ -33,7 +33,7 @@ corrector!(state::AbstractContinuationState,
             iter::AbstractContinuationIterable; kwargs...) = corrector!(state, iter, getalg(iter); kwargs...)
 
 step_size_control!(state::AbstractContinuationState,
-            iter::AbstractContinuationIterable; kwargs...) = step_size_control!(state, iter, getalg(iter); kwargs...)
+            iter::AbstractContinuationIterable) = step_size_control!(state, iter, getalg(iter))
 
 # used to reset the predictor when locating bifurcations
 Base.empty!(alg::AbstractContinuationAlgorithm) = alg
@@ -54,9 +54,16 @@ end
 update(alg::AbstractContinuationAlgorithm, ::ContinuationPar, _) = alg
 
 
-# helper functions to update ::ContState when calling the corrector
+"""
+$(TYPEDSIGNATURES)
+
+Update `state` metadata (`converged`, `itnewton`, `itlinear`) from the solution `sol`,
+and save the previous solution `state.z` into `state.z_old` for step-size control / fallback
+when converged. Does **not** overwrite `state.z` with `sol.u` — that is left to the caller
+(e.g., to allow mesh adaptation or field-specific updates first).
+"""
 function _update_field_but_not_solution!(state::AbstractContinuationState,
-                                    sol::NonLinearSolution)
+                                         sol::NonLinearSolution)
     state.converged = sol.converged
     state.itnewton  = sol.itnewton
     state.itlinear  = sol.itlineartot
@@ -74,12 +81,21 @@ function step_size_control!(state::AbstractContinuationState,
     end
 end
 
+# Step size after a converged step, controlled to have the same number of Newton iterations.
+# The ratio `(Nmax - itnewton) / Nmax` is formed in the type of `ds`: an Int quotient is a Float64
+# and promotes the step of a Float32 continuation.
+function _step_growth(ds::Real, a::Real, Nmax::Integer, itnewton::Integer)
+    factor = convert(typeof(ds), Nmax - itnewton) / Nmax
+    return ds * (1 + a * factor^2)
+end
+
 function _step_size_control!(state, contparams::ContinuationPar, verbosity)
     ds = state.ds
     if converged(state) == false
         if  abs(ds) <= contparams.dsmin
-            @error "Failure to converge with given tolerance = $(contparams.newton_options.tol).\nStep = $(state.step)\nYou can decrease the tolerance or pass a different norm using the argument `normC`.\nWe reached the smallest value [dsmin] valid for ds, namely $(contparams.dsmin).\nStopping continuation at continuation step $(state.step)."
+            @error "Failure to converge with given tolerance = $(get_newton_options(contparams).tol).\nStep = $(state.step)\nYou can decrease the tolerance or pass a different norm using the argument `normC`.\nWe reached the smallest value [dsmin] valid for ds, namely $(contparams.dsmin).\nStopping continuation at continuation step $(state.step)."
             # we stop the continuation
+            state.retcode = ReturnCode.DsLessThanMin
             state.stopcontinuation = true
             return
         end
@@ -87,10 +103,7 @@ function _step_size_control!(state, contparams::ContinuationPar, verbosity)
         (verbosity > 0) && printstyled("Halving ds to $(dsnew)\n", color = :red)
 
     else
-        # control to have the same number of Newton iterations
-        Nmax = contparams.newton_options.max_iterations
-        factor = (Nmax - state.itnewton) / Nmax
-        dsnew = ds * (1 + contparams.a * factor^2)
+        dsnew = _step_growth(ds, contparams.a, get_newton_options(contparams).max_iterations, state.itnewton)
     end
 
     dsnew = clamp_ds(dsnew, contparams)

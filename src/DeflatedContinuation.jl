@@ -111,8 +111,8 @@ function updatebranch!(dcIter::DefContIterable,
     state.z_pred.p = current_param
 
     getpredictor!(state, it)
-    pbnew = re_make(it.prob; u0 = _copy(getx(state)), params = setparam(it, current_param))
-    sol1 = solve(pbnew, defOp, it.contparams.newton_options, alg.jacobian;
+    pbnew = re_make(getprob(it); u0 = _copy(getx(state)), params = setparam(it, current_param))
+    sol1 = solve(pbnew, defOp, get_newton_options(getcontparams(it)), alg.jacobian;
                     normN = it.normC,
                     callback = it.callback_newton,
                     iterationC = step,
@@ -130,12 +130,12 @@ function updatebranch!(dcIter::DefContIterable,
         alg.update_deflation_op(defOp, sol1.u, current_param)
 
         # compute stability and bifurcation points
-        compute_eigenelements(it.contparams) && compute_eigenvalues!(it, state)
+        compute_eigenelements(getcontparams(it)) && compute_eigenvalues!(it, state)
 
         # verbose stability
         (it.verbosity > 0) && printstyled(color=:green,"├─ Computed ", length(state.eigvals), " eigenvalues, #unstable = ", state.n_unstable[1], "\n")
 
-        if it.contparams.detect_bifurcation > 1 && detect_bifurcation(state)
+        if getcontparams(it).detect_bifurcation > 1 && detect_bifurcation(state)
             # we double-check that the previous line, which mutated `state`, did not remove the bifurcation point
             if detect_bifurcation(state)
                 _, bifpt = get_bifurcation_type(it, state, :guess, getinterval(current_param, current_param-ds))
@@ -159,7 +159,8 @@ function _get_states_contResults(iter::DefContIterable, roots::Vector{Tvec}) whe
         error("You must provide roots in the deflation operators. These roots are used as initial conditions for the deflated continuation process.")
     end
     contIt = iter.it
-    _copyto!(contIt.prob.u0, roots[1])
+    u0 = getu0(getprob(contIt))
+    _copyto!(u0, roots[1])
     states = [DCState(rt, iterate(contIt)[1]) for rt in roots]
     # allocate branches to hold the result
     branches = [ContResult(contIt, st.state) for st in states]
@@ -193,34 +194,21 @@ Depending on the options in `contParams`, it can locate the bifurcation points o
 # Outputs:
 - `contres::DCResult` composite type which contains the computed branches. See [`ContResult`](@ref) for more information,
 """
-function continuation(prob::AbstractBifurcationProblem,
-            algdc::DefCont,
-            contParams::ContinuationPar;
-            verbosity::Int = 2,
-            plot::Bool = true,
-            linear_algo = BorderingBLS(contParams.newton_options.linsolver),
-            dot_palc = DotTheta(),
-            callback_newton = cb_default,
-            filename = "branch-" * string(Dates.now()),
-            normC = norm,
-            kwcont...)
-    _deflated_continuation(prob, algdc, contParams; verbosity, plot, linear_algo, dot_palc, callback_newton, filename, normC, kwcont...)
+function continuation(prob::AbstractBifurcationProblem, algdc::DefCont, contParams::ContinuationPar; kwcont...)
+    return _deflated_continuation(prob, algdc, contParams; kwcont...)
 end
 
 
 function _deflated_continuation(prob::AbstractBifurcationProblem,
             algdc::DefCont,
             contParams::ContinuationPar;
-            verbosity::Int = 2,
+            verbosity::Int = 0,
             plot::Bool = true,
-            linear_algo = BorderingBLS(contParams.newton_options.linsolver),
-            dot_palc = DotTheta(),
             callback_newton = cb_default,
-            filename = "branch-" * string(Dates.now()),
             normC = norm,
             kwcont...)
 
-    algdc = @set algdc.max_iter_defop = algdc.max_iter_defop * contParams.newton_options.max_iterations
+    algdc = @set algdc.max_iter_defop = algdc.max_iter_defop * get_newton_options(contParams).max_iterations
     # allow to remove the corner case and associated specific return variables, type stable
     defOp = algdc.deflation_operator
     if isempty(defOp)
@@ -229,7 +217,6 @@ function _deflated_continuation(prob::AbstractBifurcationProblem,
 
     # we make a copy of the deflation operator
     deflationOp = copy(defOp)
-
     verbosity > 0 && printstyled(color=:magenta, "━"^31*"\n")
     verbosity > 0 && printstyled(color=:magenta, "──▶ There are $(length(deflationOp)) branche(s)\n")
 
@@ -237,15 +224,43 @@ function _deflated_continuation(prob::AbstractBifurcationProblem,
     # we "hack" the save_sol_every_step option because we always want to record the first point on each branch
     contIt = ContIterable(prob, algdc.alg, ContinuationPar(contParams, 
                     save_sol_every_step = contParams.save_sol_every_step == 0 ? Int(1e14) : contParams.save_sol_every_step);
-                    plot = plot,
-                    normC = normC,
-                    callback_newton = callback_newton,
+                    plot,
+                    normC,
+                    callback_newton,
                     verbosity = max(0, verbosity - 2),
                     kwcont...)
-
     iter = DefContIterable(contIt, algdc)
-
     return deflatedContinuation(iter, deflationOp, contParams, verbosity, plot)
+end
+
+# get a new solution based on Deflated Newton
+function _DC_get_new_solution(dc_iter::DefContIterable,
+                              _st::DCState,
+                              _p::Real,
+                              _idb,
+                              deflationOp::DeflationOperator,
+                              contParams::ContinuationPar)
+    cont_iter = dc_iter.it
+    alg = dc_iter.alg
+    par = getparams(getprob(cont_iter))
+    lens = getlens(cont_iter)
+    optnewton = get_newton_options(contParams)
+    u0 = _copy(getx(_st)) # maybe we can remove this copy?
+    prob_df = re_make(getprob(cont_iter);
+                        u0 = alg.perturb_solution(u0, _p, _idb),
+                        params = set(par, lens, _p))
+    local soln = solve(prob_df, deflationOp,
+            setproperties(optnewton; max_iterations = alg.max_iter_defop);
+            normN = cont_iter.normC,
+            callback = cont_iter.callback_newton,
+            fromDeflatedNewton = true)
+    # we confirm that the residual for the non deflated problem is small
+    # this should be the case unless the user pass "bad" options
+    @reset soln.converged = soln.converged && cont_iter.normC(residual(getprob(cont_iter), soln.u, prob_df.params)) < optnewton.tol
+    if minimum(cont_iter.normC(soln.u - rt) for rt in deflationOp.roots) < optnewton.tol
+        @reset soln.converged = false
+    end
+    return soln
 end
 
 function deflatedContinuation(dc_iter::DefContIterable,
@@ -258,32 +273,12 @@ function deflatedContinuation(dc_iter::DefContIterable,
 
     cont_iter = dc_iter.it
     alg = dc_iter.alg
-    par = getparams(cont_iter.prob)
+    par = getparams(getprob(cont_iter))
     lens = getlens(cont_iter)
     current_param = _get(par, lens)
 
     # extract the newton options
-    optnewton = contParams.newton_options
-
-    # function to get new solutions based on Deflated Newton
-    function _DC_get_new_solution(_st::DCState, _p::Real, _idb)
-        u0 = _copy(getx(_st)) # maybe we can remove this copy?
-        prob_df = re_make(cont_iter.prob;
-                            u0 = alg.perturb_solution(u0, _p, _idb),
-                            params = set(par, lens, _p))
-        local soln = solve(prob_df, deflationOp,
-                setproperties(optnewton; max_iterations = alg.max_iter_defop);
-                normN = cont_iter.normC,
-                callback = cont_iter.callback_newton,
-                fromDeflatedNewton = true)
-        # we confirm that the residual for the non deflated problem is small
-        # this should be the case unless the user pass "bad" options
-        @reset soln.converged = soln.converged && cont_iter.normC(residual(cont_iter.prob, soln.u, prob_df.params)) < optnewton.tol
-        if minimum(cont_iter.normC(soln.u - rt) for rt in deflationOp.roots) < optnewton.tol
-            @reset soln.converged = false
-        end
-        return soln
-    end
+    optnewton = get_newton_options(contParams)
 
     nstep = 0
     while ((contParams.p_min < current_param < contParams.p_max) || nstep == 0) &&
@@ -329,7 +324,7 @@ function deflatedContinuation(dc_iter::DefContIterable,
                     _success = true
                     verbosity >= 2 && println("├───▶ Deflating branch $idb")
                     while _success
-                        sol1 = _DC_get_new_solution(dcstate, current_param, idb)
+                        sol1 = _DC_get_new_solution(dc_iter, dcstate, current_param, idb, deflationOp, contParams)
                         _success = converged(sol1)
                         if _success && cont_iter.normC(sol1.u - getx(dcstate)) < optnewton.tol
                             @error "Same solution found for identical parameter value!!"
@@ -340,7 +335,7 @@ function deflatedContinuation(dc_iter::DefContIterable,
                             push!(deflationOp.roots, sol1.u)
 
                             # create a new iterator and iterate it once to set up the ContState
-                            contitnew = @set cont_iter.prob = re_make(cont_iter.prob, u0 = sol1.u, params = sol1.prob.prob.params)
+                            contitnew = @set cont_iter.prob = re_make(getprob(cont_iter), u0 = sol1.u, params = getparams(sol1.prob.prob))
                             push!(dcstates, DCState(sol1.u, iterate(contitnew)[1], n_active+1<alg.max_branches))
 
                             push!(branches, ContResult(contitnew, dcstates[end].state))
@@ -351,6 +346,6 @@ function deflatedContinuation(dc_iter::DefContIterable,
         end
         nstep += 1
     end
-    plot && plotAllDCBranch(branches)
-    return DCResult(cont_iter.prob, branches, cont_iter, [getx(c.state) for c in dcstates if isactive(c)], dc_iter.alg)
+    plot && plotAllDCBranch(get_plot_backend(), branches)
+    return DCResult(getprob(cont_iter), branches, cont_iter, [getx(c.state) for c in dcstates if isactive(c)], dc_iter.alg)
 end

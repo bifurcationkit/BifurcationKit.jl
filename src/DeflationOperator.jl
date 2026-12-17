@@ -43,14 +43,13 @@ You are asked to pass a scalar product like `dot` to build a `DeflationOperator`
 
     `DeflationOperator(p, CustomDist(dist), α, roots)`
 
-Note that passing `CustomDist(dist, true)` will trigger the use of automatic differentiation for the gradient of `M`.
+The option `autodiff` of the constructors above also applies when a custom distance is used.
 
 # Linear solvers / jacobians
 
 When used with newton, you have access to the following linear solvers:
 
 - custom solver `DeflatedProblemCustomLS()` which requires solving two linear systems `J⋅x = rhs`.
-- for other linear solvers `<: AbstractLinearSolver`, a matrix free method is used for the deflated functional.
 - if passed `Val(:autodiff)`, then `ForwardDiff.jl` is used to compute the jacobian Matrix of the deflated problem.
 - if passed `Val(:fullIterative)`, then a full matrix free method is used for the deflated problem.
 """
@@ -67,7 +66,7 @@ When used with newton, you have access to the following linear solvers:
     "roots."
     roots::Vector{vectype}
 
-    "accumulator"
+    "accumulator ∈(Val(:Prod), Val(:Mean))"
     accumulator::Tac
 
     "[internal] to reduce allocations during computation."
@@ -395,7 +394,9 @@ function newton(prob::AbstractBifurcationProblem,
                 kwargs...) where {T, vectype, L, E}
     prob0 = re_make(prob, u0 = x0, params = p0)
     sol0 = solve(prob0, Newton(), options; kwargs...)
-    @assert converged(sol0) "Newton did not converge to the trivial solution x0."
+    if !(converged(sol0))
+        error("Newton did not converge to the trivial solution x0.")
+    end
     push!(defOp, sol0.u)
     prob1 = re_make(prob0, u0 = x1)
     sol1 = solve(prob1, defOp, (@set options.max_iterations = 10options.max_iterations), linsolver; kwargs...)
@@ -404,6 +405,8 @@ function newton(prob::AbstractBifurcationProblem,
     # we test if the two solutions are different. We first get the norm
     normN = get(kwargs, :normN, norm)
     flag = normN(minus(sol0.u, sol0.u)) < options.tol
-    @assert flag "Did not find a non trivial solution using deflated newton"
+    if flag == false
+        error("Did not find a non trivial solution using deflated newton")
+    end
     return sol1, sol0, flag
 end
