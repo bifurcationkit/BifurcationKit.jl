@@ -953,7 +953,7 @@ function (J::POTrapJacobianBordered)(u0::AbstractVector, par; δ = convert(VI.sc
     # update Aγ
     J.Aγ(u0, par)
     # the phase condition of the residual is scaled by T, hence the phase row of the jacobian is T * ϕ
-    @. J.ϕT = get_ϕ(J.Aγ.prob.section) * T
+    J.ϕT .= get_ϕ(J.Aγ.prob.section) .* T
     return J # needed to properly call the linear solver.
 end
 
