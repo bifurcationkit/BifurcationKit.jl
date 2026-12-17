@@ -345,7 +345,7 @@ ls(Jpo, rand(ls.N))
 ls0 = GMRESIterativeSolvers(N = 2Nx*Ny, reltol = 1e-9)#, Pl = lu(I + par_cgl.Δ))
 poTrapMFi = Trapeze(
             probInplace,
-            poTrap.ϕ , poTrap.xπ,
+            poTrap.section.ϕ , poTrap.section.xπ,
             M, 2n, ls0; jacobian = BK.FullMatrixFree())
 
 # ca ne devrait pas allouer!!!

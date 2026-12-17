@@ -125,7 +125,7 @@ function generate_solution(pb::AbstractBoundaryValueDiscretization, orbit, perio
     end
 end
 
-for PoType in (:POInterpolation, :BVPInterpolation)
+for PoType in (:POInterpolation, )
     @eval begin
         @doc """
         $(TYPEDEF)
@@ -159,8 +159,7 @@ end
 # method to save solution on the branch
 save_solution(::PeriodicOrbitFunctionalSh, x, p) = x
 
-for PSType in (:POSavedSolutionAndState, 
-               :BVPSavedSolutionAndState)
+for PSType in (:POSavedSolutionAndState, )
     @eval begin
         @doc """
         $(TYPEDEF)

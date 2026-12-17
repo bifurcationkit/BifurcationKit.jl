@@ -36,7 +36,7 @@ $(TYPEDFIELDS)
 
 - `BVPBifProblem(d_bvp, u0, params, lens; kwargs...)` where `d_bvp` is a `DiscretizedBVP`
 """
-struct BVPBifProblem{Tbvp <: DiscretizedBVP, Tjac, Tu, Tp, Tl, Tplot, Trec, Tupdate} <: BK.AbstractBifurcationProblem
+struct BVPBifProblem{Tbvp <: AbstractDiscretizedBVP, Tjac, Tu, Tp, Tl, Tplot, Trec, Tupdate} <: AbstractBVPBifProblem
     "The discretized BVP"
     d_bvp::Tbvp
     "The jacobian (type or function)"
@@ -87,7 +87,7 @@ br = continuation(prob, PALC(), ContinuationPar())
 ```
 """
 function BVPBifProblem(
-    d_bvp::DiscretizedBVP,
+    d_bvp::AbstractDiscretizedBVP,
     u0,
     params,
     lens;
@@ -130,7 +130,7 @@ BK.plot_solution(prob::BVPBifProblem{Tbvp, Tjac, Tu, Tp, Tl, Nothing}) where {Tb
 
 BK.record_from_solution(prob::BVPBifProblem, x, p; k...) = prob.recordFromSolution(x, p; k...)
 BK.record_from_solution(prob::BVPBifProblem{Tbvp, Tjac, Tu, Tp, Tl, Tplot, Nothing}) where {Tbvp, Tjac, Tu, Tp, Tl, Tplot} = BK.record_from_solution(get_bvp(prob))
-@inline BK.update!(prob::BVPBifProblem, args...; kwargs...) = prob.update!(args...; kwargs...)
+@inline BK.update!(prob::BVPBifProblem, args...; kwargs...) = prob.update!(prob, args...; kwargs...)
 
 # Residual - delegate to the DiscretizedBVP
 residual(prob::BVPBifProblem, x, p) = bvp_residual(get_bvp(prob), x, p)
@@ -210,46 +210,43 @@ save_solution(prob::BVPBifProblem, x, p) = save_solution(prob.d_bvp, x, p)
 save_solution(::DiscretizedBVP, x, _) = x
 
 function save_solution(bvp::DiscretizedBVP{<: BVPModel, <: Collocation}, x, pars) # TODO: duplicate of existing function
-    coll = bvp.cache.po_coll
-    if BK.meshadapt(coll) # mildly type unstable but Union{T1, T2} handles it
-        return BK.BVPSavedSolutionAndState(copy(BK.get_times(coll)),
+    disc = get_discretizer(bvp)
+    mesh_cache = get_mesh_cache(bvp)
+    if meshadapt(disc)
+        return BK.BVPSavedSolutionAndState(copy(get_times(mesh_cache)),
                 x,
-                copy(BK.getmesh(coll.mesh_cache)),
-                BK._copy(coll.ϕ),
+                copy(getmesh(mesh_cache)),
+                nothing,  # pure BVP has no phase condition section
                 )
     else
         return x
     end
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function __interpolate_bvp_solution(coll::BK.Collocation, t0, x::AbstractVector, interval)
-    n, m, Ntst = size(coll)
-    xm = BK.get_time_slices(x, n, m, Ntst)
-    __interpolate_bvp_solution(coll, t0, xm, interval)
-end
-
-@views function __interpolate_bvp_solution(coll::BK.Collocation, t0, xm::AbstractMatrix, interval::Real)
-    BK.__interpolate_posolution(coll, t0, xm, interval)
-end
-#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function (sol::BK.BVPInterpolation{ <:  DiscretizedBVP{ Tmodel, <: Collocation}})(t0) where {Tmodel}
+function (sol::BVPInterpolation{ <: DiscretizedBVP{ Tmodel, <: Collocation}})(t0) where {Tmodel}
     d_bvp = sol.pb
     model = get_model(d_bvp)
-    coll = d_bvp.cache.po_coll
+    mesh_cache = get_mesh_cache(d_bvp)
     interval = get_time_interval(model)
     δT = interval[2] - interval[1]
-    __interpolate_bvp_solution(coll, t0, BK.getx(sol), δT)
+    xm = get_time_slices(d_bvp, getx(sol))
+    __interpolate_posolution(mesh_cache, t0, xm, δT)
 end
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function BK.update!(prob::BVPBifProblem{ <: DiscretizedBVP{ Tmodel, <: Collocation}}, 
-                    x::BK.BVPSavedSolutionAndState) where {Tmodel <: BVPModel}
+                    x::BVPSavedSolutionAndState) where {Tmodel <: BVPModel}
     d_bvp = get_bvp(prob)
-    coll = d_bvp.cache.po_coll
-    BK.update_mesh!(coll, x._mesh)
+    mesh_cache = get_mesh_cache(d_bvp)
+    BK.update_mesh!(mesh_cache, x._mesh)
     return true
 end
 
-function __update_bvp_coll!(d_bvp::DiscretizedBVP, bvpsol, params,
+BK.updatesection!(prob::BVPBifProblem, x, par) = BK.updatesection!(get_bvp(prob), x, par)
+BK.updatesection!(::DiscretizedBVP, x, par) = nothing
+# For DiscretizedPO: the concrete updatesection!(::DiscretizedPO{<:POModel,<:Collocation}, ...)
+# defined in bvp/collocation/section.jl will be found by dispatch automatically.
+
+function __update_bvp_coll!(d_bvp::DiscretizedPO{<:BVPModel, <:Collocation}, bvpsol, params,
                             iter::BK.AbstractContinuationIterable, state::BK.ContState,
                             update_pred = true)
     disc = get_discretizer(d_bvp)
@@ -260,69 +257,98 @@ function __update_bvp_coll!(d_bvp::DiscretizedBVP, bvpsol, params,
     model = get_model(d_bvp)
     interval = get_time_interval(model)
     δT = interval[2] - interval[1]
-    coll = d_bvp.cache.po_coll
+    mesh_cache = get_mesh_cache(d_bvp)
+    n = state_dimension(d_bvp)
     has_mesh_been_updated = false
     update_every_step = disc.update_every_step
     step = state.step
     if BK.converged(state) &&
-            meshadapt(disc) &&
             BK.in_bisection(state) == false &&
             BK.mod_counter(step, update_every_step) &&
             step > 2
         @debug "[Collocation] update mesh"
         has_mesh_been_updated = true
-         # we keep a copy of the tangent and of the old mesh so that the tangent
+        # we keep a copy of the old mesh so that the tangent
         # can be re-interpolated onto the new mesh after the adaptation.
-        coll_old = deepcopy(coll)
+        mesh_cache_old = deepcopy(mesh_cache)
         old_bvp = BK._copy(bvpsol) # avoid possible overwrite in compute_error!
         ####################################
         # get solution, we copy x because it is overwritten at the end of this function
-        sol = BK.BVPInterpolation(deepcopy(d_bvp), copy(old_bvp), nothing)
-        adapt = BK._compute_error!(coll, sol, old_bvp, δT;
+        sol = BVPInterpolation(deepcopy(d_bvp), copy(old_bvp), nothing)
+        adapt = _compute_error!(mesh_cache, n, sol, old_bvp, δT;
                             verbosity = disc.verbose_mesh_adapt,
-                            K = coll.K,
-                            )
+                            K = disc.K)
+        if ~adapt.success # stop continuation if mesh adaptation fails
+            # don't worry: in this case, mesh_cache was not touched.
+            return false
+        end
         # update solution
         newsol = generate_solution(d_bvp, sol)
         old_bvp .= newsol
-        if ~adapt.success # stop continuation if mesh adaptation fails
-            # don't worry: in this case, coll was not touched.
-            return false
-        end
     end
-
+    if BK.converged(state) &&
+            BK.in_bisection(state) == false &&
+            BK.mod_counter(step, update_every_step)
+        @debug "[Collocation] update section"
+        BK.updatesection!(d_bvp, bvpsol, params)
+    end
     if has_mesh_been_updated && update_pred
-        # we keep a copy of the tangent and of the old mesh so that the tangent
-        # can be re-interpolated onto the new mesh after the adaptation.
         # we re-interpolate the tangent onto the new mesh and update the predictor
-        # without recomputing the tangent (which would mix different meshes)
+        # without recomputing the tangent (which would mix different meshes).
+        # The last component of the tangent (period) is not affected by the mesh.
         @debug "[collocation] update predictor"
         τu = BK._copy(state.τ.u)
-        τinterp = t -> __interpolate_bvp_solution(coll_old, t, τu, δT)
-        τnew = BK.generate_solution(coll, τinterp, δT)
-        state.τ.u .= τnew[1:end-1]
+        τm = get_time_slices(d_bvp, τu) # time slices on the old mesh
+        τinterp = t -> __interpolate_posolution(mesh_cache_old, t, τm, δT)
+        τnew = generate_solution(d_bvp, τinterp, δT)
+        state.τ.u[1:end-1] .= τnew[1:end-1]
         BK.update_predictor!(state, iter)
     end
     return true
 end
 
-function BK.update!(prob::BVPBifProblem{ <: DiscretizedBVP{ Tmodel, <: Collocation}},
-                    iter::BK.ContIterable{Tkind},
-                    state::BK.ContState; 
-                    update_pred = true) where {Tmodel <: BVPModel, Tkind}
-    d_bvp = get_bvp(prob)
-    bvpsol = BK._copy(BK.getx(state))
-    __update_bvp_coll!(d_bvp, bvpsol, BK.getparams(iter, state), iter, state)
+struct UpdateFunctionForPOFunctional end
+
+function (::UpdateFunctionForPOFunctional)(
+        prob::BVPBifProblem{<:DiscretizedPO{<:BVPModel, <:Collocation}},
+        iter::BK.ContIterable,
+        state::BK.ContState;
+        update_pred = true)
+    d_po  = get_bvp(prob)
+    po    = BK._copy(BK.getx(state))
+    params = BK.getparams(iter, state)
+    __update_bvp_coll!(d_po, po, params, iter, state, update_pred)
 end
 
-function BK.update!(prob::BVPBifProblem{ <: DiscretizedBVP{ Tmodel, <: Collocation}},
-                    iter::BK.ContIterable{Tkind},
-                    state::BK.ContState; 
-                    update_pred = true) where {Tmodel <: BVPModel, Tkind <: BK.AbstractTwoParamCont}
-    d_bvp = get_bvp(prob)
-    Z = BK.getsolution(state)
+function (::UpdateFunctionForPOFunctional)(
+        prob::BVPBifProblem{<:DiscretizedPO{<:BVPModel, <:Collocation}},
+        iter::BK.ContIterable{Tkind},
+        state::BK.ContState;
+        update_pred = true) where {Tkind <: BK.AbstractTwoParamCont}
+    d_po = get_bvp(prob)
+    Z    = BK.getsolution(state)
+    𝐌𝐚   = BK.get_formulation(BK.getprob(iter))
+    po   = BK.getvec(Z.u, 𝐌𝐚)
     params = BK.getparams(iter, state)
-    𝐌𝐚 = BK.get_formulation(BK.getprob(iter))
-    bvpsol = BK.getvec(Z.u, 𝐌𝐚)
-    __update_bvp_coll!(d_bvp, bvpsol, params, iter, state, false)
+    __update_bvp_coll!(d_po, po, params, iter, state, false)
+end
+
+"""
+    POBifProblem(d_po, u0, params, lens; kwargs...)
+
+Constructeur de confort pour les orbites périodiques. Équivalent à
+`BVPBifProblem` avec `update! = UpdateFunctionForPOFunctional()`.
+"""
+function POBifProblem(
+        d_po::AbstractDiscretizedPO,
+        u0,
+        params,
+        lens;
+        jacobian = BK.AutoDiffDense(),
+        kwargs...)
+    BVPBifProblem(
+        d_po, u0, params, lens;
+        update! = UpdateFunctionForPOFunctional(),
+        jacobian = jacobian,
+        kwargs...)
 end

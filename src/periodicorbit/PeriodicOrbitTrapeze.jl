@@ -99,15 +99,12 @@ $DocStrjacobianPOTrap
 !!! note "GPU call"
     For these methods to work on the GPU, for example with `CuArrays` in mode `allowscalar(false)`, we face the issue that the function `_extract_period_fdtrap` won't be well defined because it is a scalar operation. Note that you must pass the option `ongpu = true` for the functional to be evaluated efficiently on the gpu.
 """
-@with_kw_noshow struct Trapeze{Tprob, vectype, Tls <: AbstractLinearSolver, T, Tmass, Tjac} <: AbstractFiniteDifferencesDiscretization
+@with_kw_noshow struct Trapeze{Tprob, Tsection, Tls <: AbstractLinearSolver, T, Tmass, Tjac} <: AbstractFiniteDifferencesDiscretization
     "Vector field (or bifurcation problem) whose residual `F` and jacobian are used to assemble the functional `G`. `nothing` is allowed to build a bare discretization."
     prob_vf::Tprob = nothing
 
-    "Normal vectors `ϕ` of the phase constraint, of size `N * M` (see the section equation in the documentation of `Trapeze`)."
-    ϕ::vectype = nothing
-
-    "Reference point `xπ` of the phase constraint, of size `N * M` (see the section equation in the documentation of `Trapeze`)."
-    xπ::vectype = nothing
+    "Phase constraint section (a `SectionTrapeze` holding the normal vectors `ϕ` and the reference point `xπ`, each of size `N * M`; see the section equation in the documentation of `Trapeze`)."
+    section::Tsection = SectionTrapeze(nothing, nothing)
 
     "Number of time slices."
     M::Int = 0
@@ -208,7 +205,7 @@ function Trapeze(prob_vf,
                 massmatrix = nothing) where {vectype}
     _length = ϕ isa AbstractVector ? length(ϕ) : 0
     M = m isa Number ? m : length(m) + 1
-    return Trapeze(;prob_vf, ϕ, xπ, M, mesh = TimeMesh(m), N = _length ÷ M, linsolver = ls, ongpu, massmatrix)
+    return Trapeze(;prob_vf, section = SectionTrapeze(ϕ, xπ), M, mesh = TimeMesh(m), N = _length ÷ M, linsolver = ls, ongpu, massmatrix)
 end
 
 function Trapeze(prob_vf,
@@ -223,9 +220,14 @@ function Trapeze(prob_vf,
                 jacobian = Dense()) where {vectype}
     M = m isa Number ? m : length(m) + 1
     # we use 0 * ϕ to create a copy filled with zeros, this is useful to keep the types
+    _ϕ = similar(ϕ, N*M)
+    _xπ = similar(xπ, N*M)
+    _xπ .= 0
+    _ϕ .= 0
+    _xπ[eachindex(xπ)] .= xπ
+    _ϕ[eachindex(ϕ)] .= ϕ
     trap = Trapeze(;prob_vf,
-                    ϕ = similar(ϕ, N*M),
-                    xπ = similar(xπ, N*M),
+                    section = SectionTrapeze(_ϕ, _xπ),
                     M,
                     mesh = TimeMesh(m),
                     N,
@@ -234,10 +236,6 @@ function Trapeze(prob_vf,
                     massmatrix,
                     update_section_every_step,
                     jacobian)
-    trap.xπ .= 0
-    trap.ϕ .= 0
-    trap.xπ[eachindex(xπ)] .= xπ
-    trap.ϕ[eachindex(ϕ)] .= ϕ
     return trap
 end
 
@@ -320,7 +318,7 @@ where ``T = x_{M N + 1}`` is the period. It works for inplace / out of place vec
     outc[:, M] .= uc[:, M] .- uc[:, 1]
 
     # multiply by T allows to have a non-zero Jpo[end,end] ; useful for preconditioners
-    phase_cond = (LA.dot(u[begin:end-1], trap.ϕ) - LA.dot(trap.xπ, trap.ϕ)) * T
+    phase_cond = trap.section(u[begin:end-1]) * T
     if on_gpu(trap)
         return out .= vcat(out[begin:end-1], phase_cond) # this is the phase condition
     else
@@ -392,8 +390,8 @@ Matrix-free expression (jvp) of the jacobian ``dG(u)\\cdot du`` of the PO functi
     outc[:, M] .= duc[:, M] .- duc[:, 1]
 
     # this is for CuArrays.jl to work in the mode allowscalar(false)
-    phase_cond = LA.dot(du[begin:end-1], trap.ϕ) * T + 
-                (LA.dot(u[begin:end-1], trap.ϕ) - LA.dot(trap.xπ, trap.ϕ)) * dT
+    phase_cond = trap.section(u[begin:end-1], T, du[begin:end-1], dT) * T + 
+                trap.section(u[begin:end-1]) * dT
     if on_gpu(trap)
         return vcat(out[begin:end-1], phase_cond)
     else
@@ -584,7 +582,7 @@ function po_jacobian_sparse(trap::Trapeze, u0::AbstractVector, par; γ = 1, δ =
     # Since P+1 is the largest row index, appending the border entries keeps
     # `rowval` sorted within each column: the resulting CSC is canonical, no sort.
     P  = N * M
-    ϕ  = trap.ϕ .* T
+    ϕ  = get_ϕ(trap.section) .* T
     ∂c = @view ∂TGpo[begin:end-1]
     c  = ∂TGpo[end]
 
@@ -686,7 +684,7 @@ Inplace version of `po_jacobian_sparse`: the jacobian ``dG(u_0)`` is stored in t
     J0[:, end] .=  ∂TGpo
 
     # this following does not depend on u0, so it does not change. However we update it in case the caller updated the section somewhere else
-    J0[N*M+1, eachindex(trap.ϕ)] .=  trap.ϕ .* T
+    J0[N*M+1, eachindex(get_ϕ(trap.section))] .=  get_ϕ(trap.section) .* T
 
     return J0
 end
@@ -715,7 +713,8 @@ Same as the 3-argument version of `po_jacobian_sparse!` but using the precompute
         J0[:, end] .= ∂TGpo
 
         # the following does not depend on u0, so it does not change. However we update it in case the caller updated the section somewhere else
-        J0[N*M+1, eachindex(trap.ϕ)] .= trap.ϕ .* period
+        ϕ = get_ϕ(trap.section)
+        J0[N*M+1, eachindex(ϕ)] .= ϕ .* period
     end
     return J0
 end
@@ -833,12 +832,12 @@ Update the section used for the phase constraint at the current guess `x`: the r
     M, N = size(trap)
     xc = get_time_slices(trap, x)
     # update the reference point
-    trap.xπ .= x[begin:end-1]
+    trap.section.xπ .= x[begin:end-1]
     # update the normals
     for ii in 0:M-1
         # ii2 = (ii+1)<= M ? ii+1 : ii+1-M
-        residual!(trap.prob_vf, trap.ϕ[ii*N+1:ii*N+N], xc[:, ii+1], pars)
-        trap.ϕ[ii*N+1:ii*N+N] ./= M
+        residual!(trap.prob_vf, trap.section.ϕ[ii*N+1:ii*N+N], xc[:, ii+1], pars)
+        trap.section.ϕ[ii*N+1:ii*N+N] ./= M
     end
     return true
 end
@@ -954,7 +953,7 @@ function (J::POTrapJacobianBordered)(u0::AbstractVector, par; δ = convert(VI.sc
     # update Aγ
     J.Aγ(u0, par)
     # the phase condition of the residual is scaled by T, hence the phase row of the jacobian is T * ϕ
-    @. J.ϕT = J.Aγ.prob.ϕ * T
+    J.ϕT .= get_ϕ(J.Aγ.prob.section) .* T
     return J # needed to properly call the linear solver.
 end
 
@@ -1058,7 +1057,7 @@ function _newton_po_from_disc(trap::Trapeze,
             lspo = PeriodicOrbitTrapBLS(BorderingBLS(solver = AγLinearSolver(options.linsolver), check_precision = false))
         end
 
-        jacPO = POTrapJacobianBordered(zeros(N * M + 1), Aγ, zero(trap.ϕ))
+        jacPO = POTrapJacobianBordered(zeros(N * M + 1), Aγ, zero(get_ϕ(trap.section)))
         wrap_prob = PeriodicOrbitFunctionalTrap(trap, jacPO, orbitguess, nothing, nothing)
         new_options = @set options.linsolver = lspo
     end
@@ -1173,7 +1172,7 @@ function continuation_po(trap::Trapeze,
         end
 
         # we define a specific jacobian for this case
-        jac = POTrapJacobianBordered(zeros(N * M + 1), Aγ, zero(trap.ϕ))
+        jac = POTrapJacobianBordered(zeros(N * M + 1), Aγ, zero(get_ϕ(trap.section)))
         probwp = PeriodicOrbitFunctionalTrap(trap, jac, orbitguess, _plotsol, record_po)
         # we change the linear solver
         contParams = @set contParams.newton_options.linsolver = lspo
@@ -1237,17 +1236,17 @@ function re_make(trap::Trapeze,
     orbitguess = vcat(vec(orbitguess_v), period) |> vec
 
     # update the problem
-    probPO = setproperties(trap; N, prob_vf, ϕ = zeros(N * M), xπ = zeros(N * M))
+    probPO = setproperties(trap; N, prob_vf, section = SectionTrapeze(zeros(N * M), zeros(N * M)))
 
     orbit = get(kwargs, :orbit, nothing)
 
     if isnothing(orbit)
-        probPO.ϕ[1:N] .= real.(ζr)
-        probPO.xπ[1:N] .= hopfpt.x0
+        probPO.section.ϕ[1:N] .= real.(ζr)
+        probPO.section.xπ[1:N] .= hopfpt.x0
     else
-        probPO.xπ .= orbitguess[begin:end-1]
+        probPO.section.xπ .= orbitguess[begin:end-1]
         _sol = get_periodic_orbit(probPO, orbitguess, nothing)
-        probPO.ϕ .= reduce(vcat, [residual(prob_vf, _sol.u[:, i], getparams(prob_vf)) for i = 1:probPO.M])
+        probPO.section.ϕ .= reduce(vcat, [residual(prob_vf, _sol.u[:, i], getparams(prob_vf)) for i = 1:probPO.M])
     end
     return probPO, orbitguess
 end
@@ -1284,11 +1283,11 @@ function generate_ci_problem(trap::Trapeze,
 
     par = sol.prob.p
     prob_vf = re_make(bifprob, params = par)
-    probtrap = setproperties(trap; M = trap.M, N, prob_vf, xπ = copy(u0), ϕ = copy(u0), ktrap...)
+    probtrap = setproperties(trap; M = trap.M, N, prob_vf, section = SectionTrapeze(copy(u0), copy(u0)), ktrap...)
 
     M, N = size(probtrap)
-    resize!(probtrap.ϕ, N * M)
-    resize!(probtrap.xπ, N * M)
+    resize!(probtrap.section.ϕ, N * M)
+    resize!(probtrap.section.xπ, N * M)
 
     period = tspan[2] - tspan[1]
 
@@ -1299,8 +1298,8 @@ function generate_ci_problem(trap::Trapeze,
     end
     ci = generate_solution(probtrap, t -> sol(tspan[1] + t * period / (2pi)), period)
     _sol = get_periodic_orbit(probtrap, ci, nothing)
-    probtrap.xπ .= ci[begin:end-1]
-    probtrap.ϕ .= reduce(vcat, [residual(bifprob, _sol.u[:, i], sol.prob.p) for i = 1:probtrap.M])
+    probtrap.section.xπ .= ci[begin:end-1]
+    probtrap.section.ϕ .= reduce(vcat, [residual(bifprob, _sol.u[:, i], sol.prob.p) for i = 1:probtrap.M])
     return probtrap, ci
 end
 
