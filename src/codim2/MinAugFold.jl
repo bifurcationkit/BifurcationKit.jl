@@ -67,6 +67,13 @@ function __compute_bordered_vectors_fold(bd_linear_solver, bd_linear_solver_for_
     return (; v, w, itv, itw)
 end
 
+# Concrete matrices may be overwritten by subsequent Jacobian evaluations.
+# Leave matrix-free Jacobians unchanged.
+_fold_jacobian_snapshot(J) = J
+_fold_jacobian_snapshot(J::Union{Matrix, SPA.SparseMatrixCSC}) = copy(J)
+_fold_jacobian_snapshot(J::LA.Transpose{T,M}) where {T,M<:Union{Matrix, SPA.SparseMatrixCSC}} = transpose(copy(parent(J)))
+_fold_jacobian_snapshot(J::LA.Adjoint{T,M}) where {T,M<:Union{Matrix, SPA.SparseMatrixCSC}} = adjoint(copy(parent(J)))
+
 function _get_bordered_terms(𝐅::FoldMinimallyAugmentedFormulation, x, p::𝒯, par) where 𝒯
     # update parameter
     lens = getlens(𝐅)
@@ -74,12 +81,12 @@ function _get_bordered_terms(𝐅::FoldMinimallyAugmentedFormulation, x, p::𝒯
 
     # The jacobian is used at least 3 times below. This avoids doing 3 times the 
     # (possibly) costly building of J(x, p)
-    J = jacobian(𝐅.prob_vf, x, par0)
+    J = _fold_jacobian_snapshot(jacobian(𝐅.prob_vf, x, par0))
     # Avoid computing J twice in case 𝐅.Jadjoint is not provided
     J★ = if is_symmetric(𝐅.prob_vf)
             J
         else
-            has_adjoint(𝐅) ? jacobian_adjoint(𝐅.prob_vf, x, par0) : transpose(J)
+            has_adjoint(𝐅) ? _fold_jacobian_snapshot(jacobian_adjoint(𝐅.prob_vf, x, par0)) : transpose(J)
         end
 
     (;v, w, itv, itw, JAd_at_xp) = _compute_bordered_vectors(𝐅, J, J★)
