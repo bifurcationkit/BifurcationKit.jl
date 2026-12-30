@@ -133,3 +133,40 @@ let
     res_exp = J_ana \ rhs
     @test norm(res_exp - Bd2Vec(res_explicit[1]), Inf64) < 1e-10
 end
+
+@testset "Fold Jacobian with reused storage (#377)" begin
+    # For F(x, α) = α(1+x) - x² and bordered vectors a=b=1, σ=-∂F/∂x.
+    F(x, p) = [p.α * (1 + x[1]) - x[1]^2]
+    params = (α = 0.0, β = 0.0)
+    for sparse in (false, true), reuse in (false, true), (symmetric, explicit_adjoint) in ((false, false), (true, false), (false, true))
+        make_matrix(x) = sparse ? BK.SPA.sparse(reshape([x], 1, 1)) : reshape([x], 1, 1)
+        buffer = make_matrix(1.0)
+        J = reuse ? ((x,p) -> (buffer[1,1] = p.α - 2x[1]; buffer)) : ((x,p) -> make_matrix(p.α - 2x[1]))
+        Jᵗ = explicit_adjoint ? ((x,p) -> transpose(J(x,p))) : nothing
+        prob = BK.BifurcationProblem(F, [0.0], params, (@optic _.α);
+                    J, Jᵗ, delta = 1e-5, issymmetric = symmetric)
+        foldpb = BK.FoldMinimallyAugmentedFormulation(prob, [1.0], [1.0], BK.DefaultLS(), BK.MatrixBLS(); usehessian = false)
+        maprob = BK.FoldMAProblem(foldpb, BK.MinAugMatrixBased(), [0.0, 0.0], (@optic _.β), nothing, nothing)
+        for X in ([0.0, 0.0], [0.2, 0.1])
+            x, α = X
+            expected = [α-2x 1+x; 2.0 -1.0]
+            @test BK.jacobian(maprob, X, params) ≈ expected atol = 1e-9
+            rhs = [0.3, -0.7]
+            dX, dσ, _, _ = BK.foldMALinearSolver([x], α, foldpb, params, [rhs[1]], rhs[2])
+            @test vcat(dX, dσ) ≈ expected \ rhs atol = 1e-8
+        end
+    end
+
+    # Keep the semantics and types of transposed and conjugate-transposed
+    # matrices, without copying a matrix-free callable.
+    A = ComplexF64[1+2im 3; 4im 5]
+    At, Ah = transpose(A), adjoint(A)
+    St, Sh = BK._fold_jacobian_snapshot(At), BK._fold_jacobian_snapshot(Ah)
+    @test typeof(St) === typeof(At)
+    @test typeof(Sh) === typeof(Ah)
+    A[1,1] = 7
+    @test St[1,1] == 1+2im
+    @test Sh[1,1] == 1-2im
+    op = identity
+    @test BK._fold_jacobian_snapshot(op) === op
+end
